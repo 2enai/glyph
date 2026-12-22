@@ -1,0 +1,154 @@
+import AppKit
+import SwiftUI
+
+@main @MainActor
+enum Main {
+    static let delegate = AppDelegate()
+
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        if !DevTools.runIfRequested() { application.delegate = delegate }
+        application.run()
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+    private let app = AppState(prefs: Preferences())
+    private var hud: HUDPanel!
+    private var item: NSStatusItem!
+    private var window: NSWindow?
+    private var previousApp: NSRunningApplication?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        hud = HUDPanel(controller: app.dictation, prefs: app.prefs)
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = menuBarImage(active: false)
+        item.button?.setAccessibilityLabel("Glyph 语音输入")
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        NSApp.mainMenu = Self.editMenu()
+
+        app.onPhaseChange = { [weak self] phase in
+            self?.hud.update(for: phase)
+            self?.item.button?.image = menuBarImage(active: phase == .recording)
+        }
+        // Granting access happens in System Settings, which covers our window. Come back when done.
+        app.onAccessibilityGranted = { [weak self] in
+            if self?.window?.isVisible == true { self?.bringWindowForward() }
+        }
+        app.startTriggers()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let active = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                if active?.processIdentifier != ProcessInfo.processInfo.processIdentifier { self?.previousApp = active }
+            }
+        }
+        if !app.isReady { showSettings(.start) }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showSettings(app.isReady ? .recognition : .start)
+        return false
+    }
+
+    /// glyph://toggle, start, finish, cancel
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // `open` without -g brings Glyph forward. Step back so the text lands where the user was.
+        if NSApp.isActive, window?.isVisible != true { previousApp?.activate() }
+        for url in urls where url.scheme == "glyph" {
+            switch url.host() {
+            case "toggle": app.dictation.toggle()
+            case "start": app.dictation.start()
+            case "finish": app.dictation.finish()
+            case "cancel": app.dictation.cancel()
+            default: break
+            }
+        }
+    }
+
+    // MARK: Menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        func add(_ title: String, _ action: Selector?, key: String = "") {
+            let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            entry.target = self
+            menu.addItem(entry)
+        }
+        if !app.isReady {
+            add("完成设置…", #selector(openStart))
+            menu.addItem(.separator())
+        }
+        add(app.dictation.phase == .recording ? "完成" : "开始说话", #selector(toggle))
+        if let last = app.prefs.history.first {
+            let preview = last.text.count > 24 ? String(last.text.prefix(24)) + "…" : last.text
+            add("复制上一条：\(preview)", #selector(copyLast))
+        }
+        menu.addItem(.separator())
+        add("设置…", #selector(openSettings), key: ",")
+        menu.addItem(.separator())
+        add("退出 Glyph", #selector(quit), key: "q")
+    }
+
+    @objc private func openStart() { showSettings(.start) }
+    @objc private func openSettings() { showSettings(.recognition) }
+    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func toggle() { app.dictation.toggle() }
+    @objc private func copyLast() {
+        guard let text = app.prefs.history.first?.text else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func showSettings(_ page: Page) {
+        window?.delegate = nil
+        window?.close()
+        // While there is a window, Glyph sits in the Dock and in ⌘Tab like any other app.
+        NSApp.setActivationPolicy(.regular)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: app, page: page)))
+        window.title = "Glyph"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.setContentSize(CGSize(width: 780, height: 600))
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        self.window = window
+        bringWindowForward()
+    }
+
+    private func bringWindowForward() {
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        // macOS may refuse to activate an app that nobody clicked. Show the window anyway.
+        window?.orderFrontRegardless()
+    }
+
+    /// Once everything is set up, the menu bar icon is enough.
+    func windowWillClose(_ notification: Notification) {
+        if app.isReady { NSApp.setActivationPolicy(.accessory) }
+    }
+
+    /// Without a main menu, ⌘C, ⌘V and ⌘A do nothing in our own text fields.
+    private static func editMenu() -> NSMenu {
+        let main = NSMenu()
+        let app = NSMenuItem(), edit = NSMenuItem(), file = NSMenuItem()
+        app.submenu = NSMenu()
+        app.submenu?.addItem(withTitle: "退出 Glyph", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        file.submenu = NSMenu(title: "窗口")
+        file.submenu?.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let menu = NSMenu(title: "编辑")
+        menu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        menu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        menu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        menu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        menu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.submenu = menu
+        main.items = [app, edit, file]
+        return main
+    }
+}

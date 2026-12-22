@@ -1,0 +1,65 @@
+import Testing
+@testable import GlyphCore
+
+/// Feeds events and tracks the recording state the way the app does.
+private struct Rig {
+    var detector = TapDetector()
+    var recording = false
+    var log: [TapDetector.Action] = []
+
+    mutating func send(_ input: TapDetector.Input, _ time: Double) {
+        guard let action = detector.handle(input, at: time, isRecording: recording) else { return }
+        log.append(action)
+        recording = action == .start
+    }
+    mutating func tap(_ time: Double, hold: Double = 0.08) { send(.down, time); send(.up, time + hold) }
+}
+
+@Suite struct TapDetectorTests {
+    @Test func doubleTapStarts() {
+        var r = Rig(); r.tap(0); r.tap(0.2)
+        #expect(r.log == [.start])
+    }
+    @Test func singleTapDoesNothing() {
+        var r = Rig(); r.tap(0); r.tap(2)
+        #expect(r.log.isEmpty)
+    }
+    @Test func singleTapFinishes() {
+        var r = Rig(); r.tap(0); r.tap(0.2); r.tap(5)
+        #expect(r.log == [.start, .finish])
+    }
+    @Test func doubleTapToFinishDoesNotRestart() {
+        var r = Rig(); r.tap(0); r.tap(0.2); r.tap(5); r.tap(5.2)
+        #expect(r.log == [.start, .finish])
+    }
+    @Test func canStartAgainAfterCooldown() {
+        var r = Rig(); r.tap(0); r.tap(0.2); r.tap(5); r.tap(6); r.tap(6.2)
+        #expect(r.log == [.start, .finish, .start])
+    }
+    @Test func holdSecondPressIsPushToTalk() {
+        var r = Rig(); r.tap(0); r.send(.down, 0.2); r.send(.up, 3)
+        #expect(r.log == [.start, .finish])
+    }
+    @Test func shortcutsNeverTrigger() {
+        var r = Rig()
+        for t in [0.0, 0.25, 0.5] { r.send(.down, t); r.send(.interference, t + 0.03); r.send(.up, t + 0.1) }
+        #expect(r.log.isEmpty)
+    }
+    @Test func shortcutRightAfterATapIsCancelled() {
+        var r = Rig(); r.tap(0); r.send(.down, 0.2); r.send(.interference, 0.25); r.send(.up, 0.3)
+        #expect(r.log == [.start, .cancel])
+    }
+    @Test func typingBetweenTapsResets() {
+        var r = Rig(); r.tap(0); r.send(.interference, 0.15); r.tap(0.25)
+        #expect(r.log.isEmpty)
+    }
+    @Test func shortcutWhileRecordingKeepsRecording() {
+        var r = Rig(); r.tap(0); r.tap(0.2)
+        r.send(.down, 3); r.send(.interference, 3.05); r.send(.up, 3.1)
+        #expect(r.log == [.start])
+    }
+    @Test func longPressIsNotATap() {
+        var r = Rig(); r.tap(0, hold: 0.8); r.tap(1.0)
+        #expect(r.log.isEmpty)
+    }
+}

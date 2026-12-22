@@ -1,0 +1,57 @@
+#!/bin/bash
+# Builds dist/Glyph.app. Pass --install to also copy it to /Applications.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# mlx-swift 0.33.0 contains MLX core 0.32.4. `swift build` cannot compile Metal shaders,
+# so the library comes prebuilt from the matching official MLX wheel on PyPI.
+# Update both lines together with the mlx-swift version in Package.swift.
+METAL_URL="https://files.pythonhosted.org/packages/2a/d6/4340ed6e184f71693d7f531c9ae55d677451351245760d71f8dd714dcbe5/mlx_metal-0.32.4-py3-none-macosx_26_0_arm64.whl"
+METAL_SHA="514df92d41a286895d2564b4b18f4da45096bd7a4a0c47e1042f345ad5a7f936"
+
+CACHE=.build/metal/$METAL_SHA
+if [[ ! -f $CACHE/mlx/lib/mlx.metallib ]]; then
+    mkdir -p "$CACHE"
+    curl -fL --progress-bar -o "$CACHE/wheel.zip" "$METAL_URL"
+    echo "$METAL_SHA  $CACHE/wheel.zip" | shasum -a 256 -c -
+    unzip -qo "$CACHE/wheel.zip" mlx/lib/mlx.metallib -d "$CACHE"
+    rm "$CACHE/wheel.zip"
+fi
+
+swift build -c release --product Glyph
+BIN=$(swift build -c release --show-bin-path)
+cp -f "$CACHE/mlx/lib/mlx.metallib" "$BIN/mlx.metallib"
+
+APP=dist/Glyph.app
+rm -rf "$APP" dist/Glyph.iconset
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" dist/Glyph.iconset
+cp "$BIN/Glyph" "$APP/Contents/MacOS/"
+cp Resources/Info.plist "$APP/Contents/"
+cp ThirdPartyNotices.md "$APP/Contents/Resources/"
+# The one place inside a signed bundle where mlx-swift looks for its shaders.
+METAL_DIR="$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
+mkdir -p "$METAL_DIR"
+cp "$CACHE/mlx/lib/mlx.metallib" "$METAL_DIR/default.metallib"
+"$BIN/Glyph" --icon dist/Glyph.iconset
+iconutil -c icns dist/Glyph.iconset -o "$APP/Contents/Resources/Glyph.icns"
+rm -rf dist/Glyph.iconset
+
+# A stable identity keeps the permissions granted to Glyph valid across rebuilds.
+IDENTITY=$(security find-identity -v -p codesigning | awk '/Apple Development|Developer ID Application/ {print $2; exit}')
+codesign --force --options runtime --timestamp=none --entitlements Resources/Glyph.entitlements \
+    --sign "${IDENTITY:--}" "$APP"
+codesign --verify --strict "$APP"
+echo "Built $APP"
+
+if [[ "${1:-}" == "--install" ]]; then
+    TARGET=/Applications/Glyph.app
+    if [[ -e $TARGET && $(defaults read "$TARGET/Contents/Info" CFBundleIdentifier 2>/dev/null) != com.2en.glyph ]]; then
+        echo "$TARGET is a different app, not replacing it" >&2
+        exit 1
+    fi
+    pkill -x -f "$TARGET/Contents/MacOS/Glyph" && sleep 1 || true
+    rm -rf "$TARGET"
+    # Moved, not copied: with two copies around, glyph:// links could open the wrong one.
+    mv "$APP" "$TARGET"
+    echo "Installed $TARGET"
+fi
