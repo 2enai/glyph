@@ -10,11 +10,6 @@ struct StartPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                VStack(spacing: 6) {
-                    Text(verbatim: "Glyph").font(.system(size: 34, weight: .light)).kerning(0.6).accessibilityAddTraits(.isHeader)
-                    Text("让声音拥有形状").font(.system(size: 12)).kerning(1.2).opacity(0.55)
-                }
-                .padding(.bottom, 14)
                 talkRing
                 TextField("", text: $trial, axis: .vertical)
                     .labelsHidden().textFieldStyle(.plain).focused($isEditing)
@@ -23,7 +18,7 @@ struct StartPage: View {
                         if trial.isEmpty { Text("你说的话会出现在这里").font(.system(size: 18, weight: .light)).opacity(0.32) }
                     }
                     .frame(maxWidth: 440).padding(.top, 6)
-                if app.isReady { shortcuts.padding(.top, 40) } else { steps.padding(.top, 34) }
+                if app.isReady { shortcuts.padding(.top, 44) } else { steps.padding(.top, 40) }
             }
             .frame(maxWidth: 520)
             .padding(EdgeInsets(top: 34, leading: 30, bottom: 40, trailing: 44))
@@ -32,26 +27,31 @@ struct StartPage: View {
         .scrollIndicators(.never)
     }
 
-    /// The ring is the button. Works before any shortcut is set up; macOS asks for the microphone
+    /// The ring is the button, and the logo with the name in it. Works before any shortcut is set up; macOS asks for the microphone
     /// on the first click.
     private var talkRing: some View {
         let phase = app.dictation.phase
+        let state: LocalizedStringKey? = phase == .recording ? "说完了" : phase.isBusy ? "正在识别" : nil
         return Button {
             if phase == .recording { app.dictation.finish() } else { app.dictation.start { trial += $0 } }
         } label: {
             ZStack {
-                Inked(ring: .logo, color: .figure).frame(width: 290, height: 290)
+                Inked(ring: .logo, color: .figure).frame(width: 330, height: 330)
                 VStack(spacing: 7) {
-                    Text(phase == .recording ? "说完了" : phase.isBusy ? "正在识别" : "开始说话")
-                        .font(.system(size: 21, weight: .light))
+                    if let state {
+                        Text(state).font(.system(size: 21, weight: .light))
+                    } else {
+                        Text(verbatim: "Glyph").font(.system(size: 34, weight: .light)).kerning(0.6)
+                    }
                     Text(talkHint).font(.system(size: 12)).opacity(0.55)
                         .multilineTextAlignment(.center).frame(maxWidth: 150)
                 }
             }
-            .frame(width: 290, height: 258)
-            .contentShape(Circle().inset(by: 21))
+            .frame(width: 330, height: 292)
+            .contentShape(Circle().inset(by: 24))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(state ?? "开始说话").accessibilityHint(talkHint)
         .disabled(!app.engineReady || (phase.isBusy && phase != .recording))
     }
 

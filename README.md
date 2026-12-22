@@ -28,7 +28,7 @@ cd glyph
 scripts/build.sh --install
 ```
 
-This puts Glyph into `/Applications`. Open it, click **Start Talking** and try a sentence. To use the shortcut everywhere, follow the steps on the **Get Started** page:
+This puts Glyph into `/Applications`. Open it, click the ring and try a sentence. To use the shortcut everywhere, follow the steps on the **Get Started** page:
 
 1. **Microphone**: click Allow.
 2. **Accessibility**: turn Glyph on in System Settings. It is needed to notice the shortcut and to put text into other apps.
