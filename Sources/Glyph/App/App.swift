@@ -3,29 +3,34 @@ import SwiftUI
 
 @main @MainActor
 enum Main {
-    static let delegate = AppDelegate()
+    static let delegate = AppDelegate(app: SelfTest.makeApp())
 
     static func main() {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
-        if !DevTools.runIfRequested() { application.delegate = delegate }
+        if !DevTools.runIfRequested() {
+            application.delegate = delegate
+            if SelfTest.isRequested { SelfTest.run(delegate) }
+        }
         application.run()
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
-    private let app = AppState(prefs: Preferences())
+    let app: AppState
     private var hud: HUDPanel!
-    private var item: NSStatusItem!
-    private var window: NSWindow?
+    private(set) var item: NSStatusItem!
+    private(set) var window: NSWindow?
     private var previousApp: NSRunningApplication?
+
+    init(app: AppState) { self.app = app }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         hud = HUDPanel(controller: app.dictation, prefs: app.prefs)
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = menuBarImage(active: false)
-        item.button?.setAccessibilityLabel("Glyph 语音输入")
+        item.button?.setAccessibilityLabel(L("Glyph 语音输入"))
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -56,6 +61,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
 
+    /// A normal exit takes MLX apart while a model may still be loading or running on another
+    /// thread, and macOS then reports a crash. There is nothing left to clean up, so skip that.
+    func applicationWillTerminate(_ notification: Notification) {
+        UserDefaults.standard.synchronize()
+        _exit(0)
+    }
+
     /// glyph://toggle, start, finish, cancel
     func application(_ application: NSApplication, open urls: [URL]) {
         // `open` without -g brings Glyph forward. Step back so the text lands where the user was.
@@ -81,18 +93,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menu.addItem(entry)
         }
         if !app.isReady {
-            add("完成设置…", #selector(openStart))
+            add(L("完成设置…"), #selector(openStart))
             menu.addItem(.separator())
         }
-        add(app.dictation.phase == .recording ? "完成" : "开始说话", #selector(toggle))
+        add(app.dictation.phase == .recording ? L("完成") : L("开始说话"), #selector(toggle))
         if let last = app.prefs.history.first {
             let preview = last.text.count > 24 ? String(last.text.prefix(24)) + "…" : last.text
-            add("复制上一条：\(preview)", #selector(copyLast))
+            add(L("复制上一条：\(preview)"), #selector(copyLast))
         }
         menu.addItem(.separator())
-        add("设置…", #selector(openSettings), key: ",")
+        add(L("设置…"), #selector(openSettings), key: ",")
         menu.addItem(.separator())
-        add("退出 Glyph", #selector(quit), key: "q")
+        add(L("退出 Glyph"), #selector(quit), key: "q")
     }
 
     @objc private func openStart() { showSettings(.start) }
@@ -125,10 +137,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func bringWindowForward() {
-        NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
-        // macOS may refuse to activate an app that nobody clicked. Show the window anyway.
+        // Shows the window even if macOS refuses to activate us.
         window?.orderFrontRegardless()
+        // Turning from a menu bar app into a regular one takes a moment, and asking to be active
+        // before that is ignored. The window would be visible but swallow the first click.
+        Task {
+            for _ in 0..<10 {
+                NSApp.activate(ignoringOtherApps: true)
+                try? await Task.sleep(for: .milliseconds(50))
+                if NSApp.isActive { break }
+            }
+            window?.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// Once everything is set up, the menu bar icon is enough.
@@ -141,15 +162,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let main = NSMenu()
         let app = NSMenuItem(), edit = NSMenuItem(), file = NSMenuItem()
         app.submenu = NSMenu()
-        app.submenu?.addItem(withTitle: "退出 Glyph", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        file.submenu = NSMenu(title: "窗口")
-        file.submenu?.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let menu = NSMenu(title: "编辑")
-        menu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        menu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        menu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        menu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        menu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        app.submenu?.addItem(withTitle: L("退出 Glyph"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        file.submenu = NSMenu(title: L("窗口"))
+        file.submenu?.addItem(withTitle: L("关闭"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let menu = NSMenu(title: L("编辑"))
+        menu.addItem(withTitle: L("撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+        menu.addItem(withTitle: L("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        menu.addItem(withTitle: L("拷贝"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        menu.addItem(withTitle: L("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        menu.addItem(withTitle: L("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.submenu = menu
         main.items = [app, edit, file]
         return main

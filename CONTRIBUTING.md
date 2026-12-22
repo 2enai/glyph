@@ -1,0 +1,67 @@
+# Contributing
+
+Issues and pull requests are welcome, in English or Chinese. For anything larger than a fix, please open an issue first.
+
+Two things guide what goes in. Nothing the user says leaves the Mac. And the interface stays quiet: a small window, no animation, gone the moment the text is in place.
+
+## Build
+
+```bash
+scripts/build.sh            # dist/Glyph.app
+scripts/build.sh --install  # and move it to /Applications
+```
+
+Xcode 26 is enough, the Metal Toolchain is not needed: the script downloads the compiled MLX shaders from PyPI and checks them. When you update mlx-swift, update `METAL_URL` and `METAL_SHA` in the script as well.
+
+Permissions are tied to the signature. With an Apple Development certificate in the keychain they survive a rebuild.
+
+## Layout
+
+| Folder | What is in it |
+| --- | --- |
+| `Sources/Glyph/App` | start, menu bar, state, preferences |
+| `Sources/Glyph/Dictation` | one dictation from microphone to text field, and the floating window |
+| `Sources/Glyph/Triggers` | keyboard shortcut and external buttons |
+| `Sources/Glyph/Settings` | the settings window, one file per page |
+| `Sources/Glyph/Brand` | the ink ring and the icons made from it |
+| `Sources/Glyph/Dev` | self-test and developer commands |
+| `Sources/GlyphCore` | logic without models or windows: tap detection, focus rules, splitting long speech, checking edits, downloads |
+| `Sources/QwenASR` | Qwen3-ASR and the tidying model, partly from mlx-audio-swift |
+| `Sources/glyph-eval` | command line tool that measures recognition errors |
+
+`DictationController` is the place to start reading. A dictation is recorded by `AudioRecorder`, recognized and tidied by `SpeechService`, and delivered by `TextInserter`, which asks `FocusPolicy` whether there is a text field.
+
+## Test
+
+```bash
+swift test
+```
+
+This covers `GlyphCore` and runs on every pull request. Everything that involves macOS is covered by the self-test, which uses the installed app the way a person does. It presses the shortcut, types into a test window and into real apps, and clicks through the settings.
+
+```bash
+scripts/selftest.sh                   # everything, about five minutes
+scripts/selftest.sh typing settings   # some sections
+```
+
+| Section | Checks |
+| --- | --- |
+| `endurance` | many dictations in a row, cancelling, time limit, changing engines |
+| `hardware` | every microphone, permissions, loading models |
+| `typing` | the shortcut in all variants, and nine kinds of focus |
+| `apps` | TextEdit, Terminal, Chrome and VS Code, each with an empty profile |
+| `settings` | every control in the settings window, and the menu bar menu |
+
+It needs Glyph in `/Applications` with its permissions and models. The last three sections use the screen: leave the keyboard and mouse alone, and they stop by themselves if another app comes to the front. Your settings and history are not touched.
+
+To try audio files without any of that:
+
+```bash
+/Applications/Glyph.app/Contents/MacOS/Glyph --simulate recording.wav   # 16 kHz mono
+```
+
+Set `GLYPH_ENGINE` to `qwenSmall` or `apple` to use another engine.
+
+## Interface texts
+
+The Chinese text in the source is the key, and `Resources/en.lproj/Localizable.strings` holds the English. A test fails when one is missing. Use `L("…")` for anything that is passed around as a `String`; SwiftUI translates literals in `Text` and friends by itself.

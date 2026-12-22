@@ -21,6 +21,7 @@ actor SpeechService {
     private var polisher: TextPolisher?
     private var apple: (id: String, engine: AppleTranscriber)?
     private var generation = 0
+    private var loading: Task<Void, Error>?
 
     init(store: ModelStore) {
         self.store = store
@@ -36,7 +37,29 @@ actor SpeechService {
 
     func warmUpPolisher() async { try? await loadPolisher() }
 
+    /// One load at a time. While a load waits for the disk the actor lets the next caller in,
+    /// and pressing the shortcut right after launch would load the same model twice.
+    private func exclusively(_ load: @escaping () async throws -> Void) async throws {
+        while let loading { _ = try? await loading.value }
+        let task = Task {
+            defer { loading = nil }
+            try await load()
+        }
+        loading = task
+        try await task.value
+    }
+
     private func loadRecognizer(_ engine: EngineChoice, appleLocale: String) async throws {
+        let isLoaded = if let spec = engine.spec { asr?.id == spec.id } else { apple?.id == appleLocale }
+        if !isLoaded { try await exclusively { try await self.load(engine, appleLocale: appleLocale) } }
+        // Apple's recognizer runs outside of Glyph, so the big model is only in the way.
+        if engine == .apple, asr != nil {
+            asr = nil
+            Memory.clearCache()
+        }
+    }
+
+    private func load(_ engine: EngineChoice, appleLocale: String) async throws {
         if let spec = engine.spec {
             guard asr?.id != spec.id else { return }
             asr = nil
@@ -55,7 +78,10 @@ actor SpeechService {
 
     private func loadPolisher() async throws {
         guard polisher == nil, store.isInstalled(.polisher) else { return }
-        polisher = try await TextPolisher.load(from: store.directory(.polisher))
+        try await exclusively {
+            guard self.polisher == nil else { return }
+            self.polisher = try await TextPolisher.load(from: self.store.directory(.polisher))
+        }
     }
 
     func transcribe(

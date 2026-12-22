@@ -8,8 +8,8 @@ final class AudioRecorder: @unchecked Sendable {
         case noInput, start(String)
         var errorDescription: String? {
             switch self {
-            case .noInput: "没有找到可用的麦克风"
-            case .start(let why): "麦克风打不开：\(why)"
+            case .noInput: L("没有找到可用的麦克风")
+            case .start(let why): L("麦克风打不开：\(why)")
             }
         }
     }
@@ -24,6 +24,8 @@ final class AudioRecorder: @unchecked Sendable {
     private var engine: AVAudioEngine?
     private var observer: NSObjectProtocol?
     private var deviceUID: String?
+    private var feed: Task<Void, Never>?
+    private var session = 0
 
     var count: Int { lock.withLock { samples.count } }
     func samples(from start: Int, to end: Int? = nil) -> [Float] {
@@ -33,20 +35,37 @@ final class AudioRecorder: @unchecked Sendable {
         }
     }
 
-    /// Starting the hardware takes 100-300 ms, so it happens off the main thread.
-    func start(deviceUID: String?) async throws {
-        self.deviceUID = deviceUID
-        lock.withLock { samples.removeAll(keepingCapacity: true) }
+    /// Starting the hardware takes 100-300 ms, so it happens off the main thread. Sessions are
+    /// numbered: a start or stop that arrives late must not touch the recording that came after it.
+    func start(session: Int, deviceUID: String?) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            queue.async { c.resume(with: Result { try self.startEngine() }) }
+            queue.async {
+                guard self.begin(session) else { return c.resume(throwing: CancellationError()) }
+                self.deviceUID = deviceUID
+                c.resume(with: Result { try self.startEngine() })
+            }
         }
     }
 
-    func stop() async {
+    /// Keeps what was recorded until `discard()`.
+    func stop(session: Int) async {
         await withCheckedContinuation { c in
-            queue.async { self.stopEngine(); c.resume() }
+            queue.async {
+                if self.session == session { self.stopEngine() }
+                c.resume()
+            }
         }
     }
+
+    private func begin(_ new: Int) -> Bool {
+        guard new >= session else { return false }
+        session = new
+        stopEngine()
+        discard()
+        return true
+    }
+
+    func discard() { lock.withLock { samples = [] } }
 
     private func startEngine() throws {
         stopEngine()
@@ -81,6 +100,8 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     private func stopEngine() {
+        feed?.cancel()
+        feed = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         engine?.inputNode.removeTap(onBus: 0)
@@ -106,13 +127,16 @@ final class AudioRecorder: @unchecked Sendable {
     // MARK: Developer hook
 
     /// Feeds a file at real-time speed instead of the microphone. Used by `--simulate`.
-    func startSimulated(_ audio: [Float]) {
-        lock.withLock { samples.removeAll() }
-        Task.detached { [self] in
-            for start in stride(from: 0, to: audio.count, by: 1600) {
-                let chunk = audio[start..<min(start + 1600, audio.count)]
-                lock.withLock { samples.append(contentsOf: chunk) }
-                try? await Task.sleep(for: .milliseconds(100))
+    func startSimulated(session: Int, _ audio: [Float]) {
+        queue.async { [self] in
+            guard begin(session) else { return }
+            feed = Task.detached { [self] in
+                for start in stride(from: 0, to: audio.count, by: 1600) {
+                    if Task.isCancelled { return }
+                    let chunk = audio[start..<min(start + 1600, audio.count)]
+                    lock.withLock { samples.append(contentsOf: chunk) }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
             }
         }
     }

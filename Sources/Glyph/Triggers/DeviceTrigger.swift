@@ -81,7 +81,7 @@ final class DeviceTrigger {
             let builtIn = (property("Built-In") as? Bool) == true
             let isMouse = (property(kIOHIDPrimaryUsagePageKey) as? Int) == 1 && (property(kIOHIDPrimaryUsageKey) as? Int) == 2
             guard pressed, !builtIn, !(isMouse && page == 0x09 && usage <= 2), !(page == 0x07 && usage < 4) else { return }
-            let name = (property(kIOHIDProductKey) as? String) ?? "未命名设备"
+            let name = (property(kIOHIDProductKey) as? String) ?? L("未命名设备")
             let found = DeviceBinding(vendorID: vendor, productID: product, deviceName: name, usagePage: page, usage: usage)
             self.learning = nil
             learning(found)

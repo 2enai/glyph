@@ -28,6 +28,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" dist/Glyph.iconset
 cp "$BIN/Glyph" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
 cp ThirdPartyNotices.md "$APP/Contents/Resources/"
+cp -R Resources/*.lproj "$APP/Contents/Resources/"
 # The one place inside a signed bundle where mlx-swift looks for its shaders.
 METAL_DIR="$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
 mkdir -p "$METAL_DIR"

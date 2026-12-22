@@ -7,8 +7,8 @@ public actor AppleTranscriber {
         case unsupportedLocale(String), noAudioFormat
         public var errorDescription: String? {
             switch self {
-            case .unsupportedLocale(let id): "苹果系统识别不支持 \(id)"
-            case .noAudioFormat: "苹果系统识别没有可用的音频格式"
+            case .unsupportedLocale(let id): String(localized: "苹果系统识别不支持 \(id)")
+            case .noAudioFormat: String(localized: "苹果系统识别没有可用的音频格式")
             }
         }
     }

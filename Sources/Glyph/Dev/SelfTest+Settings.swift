@@ -1,0 +1,275 @@
+import AppKit
+import GlyphCore
+import SwiftUI
+
+/// Settings window.
+extension SelfTest {
+    struct Node { var role, label, value: String; var frame: CGRect; var element: AXUIElement }
+
+    /// Reads our own window the way VoiceOver does. Off the main thread, which has to answer.
+    static func nodes() async -> [Node] {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        return await Task.detached {
+            func get(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success ? value : nil
+            }
+            var found: [Node] = []
+            func visit(_ e: AXUIElement, _ depth: Int) {
+                guard depth < 30, found.count < 600 else { return }
+                var frame = CGRect.zero
+                if let value = get(e, "AXFrame") { AXValueGetValue(value as! AXValue, .cgRect, &frame) }
+                let label = ["AXTitle", "AXDescription"].compactMap { get(e, $0) as? String }.filter { !$0.isEmpty }.joined(separator: " | ")
+                found.append(Node(role: get(e, "AXRole") as? String ?? "?", label: label,
+                                  value: get(e, "AXValue").map { "\($0)" } ?? "", frame: frame, element: e))
+                for child in get(e, "AXChildren") as? [AXUIElement] ?? [] { visit(child, depth + 1) }
+            }
+            for window in get(AXUIElementCreateApplication(pid), "AXWindows") as? [AXUIElement] ?? [] { visit(window, 0) }
+            return found
+        }.value
+    }
+
+    static var window: NSWindow { delegate.window! }
+
+    static func requireActive() {
+        guard !NSApp.isActive else { return }
+        note("STOPPED: another app came to the front (\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"))")
+        leave(2)
+    }
+
+    /// Scrolls a control into view and says where it ended up.
+    static func reveal(_ node: Node) async -> CGRect {
+        await Task.detached { _ = AXUIElementPerformAction(node.element, "AXScrollToVisible" as CFString) }.value
+        await pause(0.1)
+        return await Task.detached {
+            var value: CFTypeRef?, frame = node.frame
+            if AXUIElementCopyAttributeValue(node.element, "AXFrame" as CFString, &value) == .success {
+                AXValueGetValue(value as! AXValue, .cgRect, &frame)
+            }
+            return frame
+        }.value
+    }
+
+    /// A mouse click in the middle of the control, delivered to the window like any other.
+    static func click(_ node: Node?, _ name: String) async {
+        guard let node else { return check("\(name) is on the page", false) }
+        let frame = await reveal(node)
+        requireActive()
+        let top = NSScreen.screens[0].frame.maxY
+        let point = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: top - frame.midY))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.postEvent(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0)!, atStart: false)
+        }
+        await pause(0.25)
+    }
+    static func find(_ role: String, _ label: String) async -> Node? {
+        await nodes().first { $0.role == role && ($0.label.contains(label) || $0.value.contains(label)) }
+    }
+    /// The control in the same row as a text.
+    static func find(_ role: String, beside text: String) async -> Node? {
+        let all = await nodes()
+        guard let line = all.first(where: { $0.role == "AXStaticText" && $0.value == text }) else { return nil }
+        return all.filter { $0.role == role && abs($0.frame.midY - line.frame.midY) < 24 }
+            .min { abs($0.frame.midY - line.frame.midY) < abs($1.frame.midY - line.frame.midY) }
+    }
+    static func open(_ page: Page) async {
+        let row = await nodes().first { $0.role == "AXStaticText" && $0.value == page.title && $0.frame.minX < window.frame.minX + 180 }
+        await click(row, "sidebar \(page.title)")
+        check("sidebar opens \(page.title)", app.page == page)
+    }
+    static func toggle(_ text: String, _ value: () -> Bool) async {
+        let before = value()
+        await click(await find("AXCheckBox", beside: text), text)
+        let middle = value()
+        await click(await find("AXCheckBox", beside: text), text)
+        check("switch \(text)", middle == !before && value() == before, "\(before) \(middle) \(value())")
+    }
+    static func choose(_ item: String, beside text: String) async {
+        guard let popup = await find("AXPopUpButton", beside: text) else { return check("menu \(text) is on the page", false) }
+        let frame = await reveal(popup)
+        requireActive()
+        let back = CGEvent(source: nil)?.location
+        await pointerClick(CGPoint(x: frame.midX, y: frame.midY))
+        await pause(0.35)
+        if let place = await place(of: item, in: popup.element) {
+            await pointerClick(CGPoint(x: place.midX, y: place.midY))
+        } else {
+            check("menu \(text) lists \(item)", false)
+            for down in [true, false] {
+                CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
+            }
+        }
+        if let back { CGWarpMouseCursorPosition(back) }
+        await pause(0.3)
+    }
+
+    /// Where a menu item is on screen while its menu is open.
+    static func place(of title: String, in root: AXUIElement) async -> CGRect? {
+        await Task.detached {
+            func search(_ e: AXUIElement, _ depth: Int) -> CGRect? {
+                var found: CFTypeRef?, children: CFTypeRef?, value: CFTypeRef?
+                AXUIElementCopyAttributeValue(e, kAXTitleAttribute as CFString, &found)
+                if found as? String == title, AXUIElementCopyAttributeValue(e, "AXFrame" as CFString, &value) == .success {
+                    var frame = CGRect.zero
+                    AXValueGetValue(value as! AXValue, .cgRect, &frame)
+                    return frame
+                }
+                guard depth < 6 else { return nil }
+                AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &children)
+                return (children as? [AXUIElement] ?? []).lazy.compactMap { search($0, depth + 1) }.first
+            }
+            return search(root, 0)
+        }.value
+    }
+
+    /// The real pointer, for the parts that belong to the system. Goes back where it was.
+    static func pointerClick(_ point: CGPoint) async {
+        let source = CGEventSource(stateID: .hidSystemState)
+        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            await pause(0.06)
+        }
+    }
+
+    static func openFromMenuBar() async {
+        let back = CGEvent(source: nil)?.location
+        let top = NSScreen.screens[0].frame.maxY
+        let icon = delegate.item.button?.window?.frame ?? .zero
+        note("     menu bar icon at \(Int(icon.midX)),\(Int(top - icon.midY))")
+        await pointerClick(CGPoint(x: icon.midX, y: top - icon.midY))
+        await pause(0.5)
+        var bar: CFTypeRef?
+        let me = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        AXUIElementCopyAttributeValue(me, "AXExtrasMenuBar" as CFString, &bar)
+        var place: CGRect?
+        if let bar { place = await self.place(of: "设置…", in: bar as! AXUIElement) }
+        check("menu: opens from the menu bar icon", place != nil)
+        if let place { await pointerClick(CGPoint(x: place.midX, y: place.midY)) }
+        if let back { CGWarpMouseCursorPosition(back) }
+    }
+
+    static func settings() async {
+        let prefs = app.prefs
+        let board = NSPasteboard.general
+
+        // The menu bar menu, the way it is opened and used.
+        let menu = NSMenu()
+        func item(_ title: String) -> Int? {
+            delegate.menuNeedsUpdate(menu)
+            return menu.items.firstIndex { $0.title.hasPrefix(title) }
+        }
+        prefs.history = [HistoryItem(text: "菜单里的上一条")]
+        if let i = item("复制上一条") { menu.performActionForItem(at: i) }
+        check("menu: copy the last text", board.string(forType: .string) == "菜单里的上一条")
+        if let i = item("开始说话") { menu.performActionForItem(at: i) }
+        check("menu: start", await started())
+        await pause(0.3)
+        if let i = item("完成") { menu.performActionForItem(at: i) }
+        check("menu: finish", phase != .recording)
+        app.dictation.cancel()
+        await openFromMenuBar()
+        let front = await wait(2) { NSApp.isActive && delegate.window?.isKeyWindow == true }
+        check("menu: settings opens the window in front", front, "window \(delegate.window != nil), active \(NSApp.isActive), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")")
+        guard delegate.window != nil else { return }
+        if !front { NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); await pause(0.5) }
+        let area = window.screen?.visibleFrame ?? .zero
+        // Not at the very top: a menu that opens upwards would lose its first items.
+        window.setFrame(CGRect(x: area.midX - 390, y: area.minY, width: 780, height: area.height - 150), display: true)
+        window.title = "Glyph 自测中"
+        await pause(0.4)
+
+        await open(.start)
+        await click(await find("AXButton", "开始说话"), "talk button")
+        check("talk button starts", phase == .recording)
+        await wait(4) { app.dictation.recorder.count >= app.dictation.simulatedAudio!.count }
+        await click(await find("AXButton", "说完了"), "done button")
+        await wait(8) { !phase.isBusy }
+        await pause(0.3)
+        let said = prefs.history.first?.text ?? ""
+        let shown = await nodes().contains { ["AXTextField", "AXTextArea"].contains($0.role) && $0.value == said }
+        check("talk button: text appears on the page", !said.isEmpty && shown, said)
+
+        await open(.recognition)
+        for (label, engine) in [("Qwen3-ASR 1.7B", EngineChoice.qwenLarge), ("苹果系统识别", .apple)] {
+            await click(await find("AXRadioButton", label), label)
+            check("engine \(label)", prefs.engine == engine)
+        }
+        for (label, id) in [("粤语", "yue-CN"), ("English (US)", "en-US"), ("普通话（可夹英文）", "zh-CN")] {
+            await choose(label, beside: "主要语言")
+            check("language \(label)", prefs.appleLocale == id, prefs.appleLocale)
+        }
+        await click(await find("AXRadioButton", "Qwen3-ASR 0.6B"), "0.6B")
+        check("engine Qwen3-ASR 0.6B", prefs.engine == .qwenSmall)
+        await toggle("AI 整理") { prefs.polish }
+        await toggle("边说边显示文字") { prefs.livePreview }
+        await toggle("中英文之间加空格") { prefs.spacing }
+        for (label, source) in [("Hugging Face", DownloadSource.huggingFace), ("ModelScope", .modelScope), ("自动选快的", .automatic)] {
+            await choose(label, beside: "下载源")
+            check("download from \(label)", prefs.downloadSource == source)
+        }
+
+        let spec = ModelSpec.asrSmall
+        await click(await find("AXButton", beside: spec.id), "delete button")
+        check("delete removes the model", !app.store.isInstalled(spec) && !app.installed.contains(spec.id))
+        app.dictation.start()
+        check("without a model it says so", phase == .failed("识别模型还没下载，打开 Glyph 设置下载"), "\(phase)")
+        await wait(4) { phase == .idle }
+        await click(await find("AXButton", "下载 "), "download button")
+        check("download starts and shows progress", await wait(15) { (app.downloads[spec.id] ?? 0) > 0.005 }, "\(app.downloads) \(app.downloadErrors)")
+        await click(await find("AXButton", "暂停"), "pause button")
+        check("download can be paused", await wait(3) { app.downloads[spec.id] == nil } && app.downloadErrors[spec.id] == nil, "\(app.downloadErrors)")
+        prefs.engine = .apple
+
+        await open(.words)
+        await click(await find("AXTextArea", "常用词"), "word list")
+        if let editor = window.firstResponder as? NSTextView {
+            editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+            editor.insertText("\n  新词  \n\n", replacementRange: editor.selectedRange())
+        }
+        await pause(0.2)
+        check("words are saved, trimmed", prefs.vocabulary.last == "新词" && prefs.vocabulary.first == "Qwen", "\(prefs.vocabulary)")
+
+        await open(.device)
+        await click(await find("AXButton", "连接一个按钮"), "connect button")
+        check("device: waits for a button", app.isLearningDevice)
+        await click(await find("AXButton", "取消"), "cancel button")
+        check("device: can be cancelled", !app.isLearningDevice)
+        prefs.device = DeviceBinding(vendorID: 1, productID: 1, deviceName: "测试按钮", usagePage: 9, usage: 4)
+        await pause(0.2)
+        await click(await find("AXButton", "解除"), "forget button")
+        check("device: can be removed", prefs.device == nil)
+
+        prefs.history = [HistoryItem(text: "第一条"), HistoryItem(text: "第二条", raw: "呃第二条")]
+        await open(.history)
+        await click(await nodes().last { $0.role == "AXButton" && $0.label.contains("复制") }, "copy button")
+        check("history: copy", board.string(forType: .string) == "第二条", board.string(forType: .string) ?? "-")
+        await click(await find("AXButton", "清空"), "clear button")
+        check("history: clear", prefs.history.isEmpty)
+
+        prefs.history = [HistoryItem(text: "会被清掉")]
+        await open(.general)
+        for key in [TriggerKey.option, .rightCommand, .rightOption, .control, .off] {
+            await choose(key.title, beside: "双击这个键开始")
+            check("shortcut menu \(key.title)", prefs.trigger == key, "\(prefs.trigger)")
+        }
+        if let device = AudioDevices.inputs().first(where: { $0.name.contains("MacBook") }) {
+            await choose(device.name, beside: "麦克风")
+            check("microphone \(device.name)", prefs.microphoneUID == device.id)
+            await choose("跟随系统", beside: "麦克风")
+            check("microphone follows the system", prefs.microphoneUID == nil)
+        }
+        await toggle("开始和结束时播放提示音") { prefs.sounds }
+        await toggle("保留历史") { prefs.keepHistory }
+        check("turning history off clears it", prefs.history.isEmpty)
+        // Registers the copy it runs from, so only for the installed one. Ends where it began.
+        if Bundle.main.bundlePath == "/Applications/Glyph.app" { await toggle("登录时启动") { app.launchesAtLogin } }
+
+        window.performClose(nil)
+        check("closing the window", !window.isVisible)
+        _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        check("opening Glyph again shows it", await wait(1) { delegate.window?.isVisible == true })
+    }
+}

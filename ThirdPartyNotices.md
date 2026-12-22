@@ -1,15 +1,19 @@
 # Third-party notices
 
-Glyph bundles or downloads the following work.
+Glyph builds on the following work. Nothing here is part of this repository except the three files from mlx-audio-swift; Swift Package Manager fetches the rest.
 
 ## Code
 
 | Project | Used for | License |
 | --- | --- | --- |
 | [mlx-audio-swift](https://github.com/Blaizzy/mlx-audio-swift) | `Sources/QwenASR/Qwen3ASRModel.swift`, `Qwen3ASRConfig.swift`, `DSP.swift` are trimmed copies from commit ea001a1 | MIT, text below |
-| [mlx-swift](https://github.com/ml-explore/mlx-swift) and [MLX](https://github.com/ml-explore/mlx) | GPU inference | MIT, Copyright (c) 2023 Apple Inc. |
-| [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) | Qwen3.5 text model | MIT, Copyright (c) 2024 Apple Inc. |
+| [mlx-swift](https://github.com/ml-explore/mlx-swift) and [MLX](https://github.com/ml-explore/mlx) | GPU inference | MIT, Copyright (c) 2023 ml-explore |
+| [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) | Qwen3.5 text model | MIT, Copyright (c) 2024 ml-explore |
 | [swift-transformers](https://github.com/huggingface/swift-transformers) | Tokenizers | Apache 2.0 |
+| [swift-huggingface](https://github.com/huggingface/swift-huggingface), [swift-jinja](https://github.com/huggingface/swift-jinja) | used by swift-transformers | Apache 2.0 |
+| [swift-asn1](https://github.com/apple/swift-asn1), [swift-collections](https://github.com/apple/swift-collections), [swift-crypto](https://github.com/apple/swift-crypto), [swift-numerics](https://github.com/apple/swift-numerics), [swift-syntax](https://github.com/swiftlang/swift-syntax) | used by the packages above | Apache 2.0 |
+| [EventSource](https://github.com/mattt/EventSource) | used by swift-huggingface | MIT, Copyright 2025 Mattt |
+| [yyjson](https://github.com/ibireme/yyjson) | used by swift-transformers | MIT, Copyright (c) 2020 YaoYuan |
 
 ### mlx-audio-swift
 

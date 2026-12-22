@@ -2,6 +2,11 @@ import Foundation
 import GlyphCore
 import Observation
 
+/// A string in the language of the interface. SwiftUI does this by itself for literals in `Text`
+/// and friends; everything that is passed around as a `String` has to go through here.
+/// The Chinese text is the key, translations are in `Resources/en.lproj`.
+func L(_ text: String.LocalizationValue) -> String { String(localized: text) }
+
 enum TriggerKey: String, Codable, CaseIterable {
     case control, option, rightCommand, rightOption, off
 
@@ -9,9 +14,9 @@ enum TriggerKey: String, Codable, CaseIterable {
         switch self {
         case .control: "Control ⌃"
         case .option: "Option ⌥"
-        case .rightCommand: "右 Command ⌘"
-        case .rightOption: "右 Option ⌥"
-        case .off: "不用键盘触发"
+        case .rightCommand: L("右 Command ⌘")
+        case .rightOption: L("右 Option ⌥")
+        case .off: L("不用键盘触发")
         }
     }
     /// How the key is named in running text.
@@ -19,8 +24,8 @@ enum TriggerKey: String, Codable, CaseIterable {
         switch self {
         case .control: "Control"
         case .option: "Option"
-        case .rightCommand: "右 Command"
-        case .rightOption: "右 Option"
+        case .rightCommand: L("右 Command")
+        case .rightOption: L("右 Option")
         case .off: ""
         }
     }
@@ -46,10 +51,10 @@ struct DeviceBinding: Codable, Equatable {
 
     var buttonName: String {
         switch usagePage {
-        case 0x09: "按钮 \(usage)"
-        case 0x0C: "媒体键 \(usage)"
-        case 0x07: "按键 \(usage)"
-        default: "控件 \(usagePage)-\(usage)"
+        case 0x09: L("按钮 \(usage)")
+        case 0x0C: L("媒体键 \(usage)")
+        case 0x07: L("按键 \(usage)")
+        default: L("控件 \(usagePage)-\(usage)")
         }
     }
 }
@@ -81,7 +86,7 @@ final class Preferences {
 
     static let starterVocabulary = [
         "Qwen", "Claude", "Claude Code", "GitHub", "Linear", "Slack", "Cursor", "Vercel",
-        "Supabase", "React", "TypeScript", "Python", "Swift", "PR", "API", "Sunra",
+        "Supabase", "React", "TypeScript", "Python", "Swift", "PR", "API",
     ]
 
     init(defaults: UserDefaults = .standard) {

@@ -7,6 +7,7 @@ import GlyphCore
 @MainActor
 enum TextInserter {
     enum Outcome: Equatable { case inserted, copied }
+    private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
     static func deliver(_ text: String) async -> Outcome {
         // Glyph's own text fields: no synthetic key presses needed.
@@ -24,16 +25,18 @@ enum TextInserter {
             return .copied
         }
 
+        if delivery == .insertAndKeepCopy { return await pasteAndWatch(text, on: board) }
+
         // Without standing permission, reading the old clipboard would pop up a system alert
         // in the middle of a dictation. Then it is simply replaced.
         let mayRead = board.accessBehavior == .alwaysAllow
-        let saved = delivery == .insert && mayRead ? snapshot(board) : nil
+        let saved = mayRead ? snapshot(board) : nil
         board.clearContents()
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         if saved != nil {
             // Tells clipboard managers this one is just passing through.
-            item.setData(Data(), forType: .init("org.nspasteboard.TransientType"))
+            item.setData(Data(), forType: transient)
         }
         board.writeObjects([item])
         let ours = board.changeCount
@@ -48,6 +51,30 @@ enum TextInserter {
             if !saved.isEmpty { board.writeObjects(saved) }
         }
         return .inserted
+    }
+
+    /// For apps that do not say whether there is a text field. The text is only promised to the
+    /// clipboard, so we notice when the app takes it. If nobody does, there was nowhere to type.
+    private static func pasteAndWatch(_ text: String, on board: NSPasteboard) async -> Outcome {
+        let promise = TextPromise(text)
+        let item = NSPasteboardItem()
+        item.setDataProvider(promise, forTypes: [.string])
+        // Clipboard managers read everything new within milliseconds, unless it is marked like this.
+        item.setData(Data(), forType: transient)
+        board.clearContents()
+        board.writeObjects([item])
+        let ours = board.changeCount
+        pressPaste()
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .milliseconds(10))
+            if promise.wasTaken { return .inserted }
+        }
+        // A promise is gone when Glyph quits. Leave the text itself.
+        if board.changeCount == ours {
+            board.clearContents()
+            board.setString(text, forType: .string)
+        }
+        return .copied
     }
 
     /// Wakes up accessibility in the frontmost app while the user is still talking, so the
@@ -114,5 +141,16 @@ enum TextInserter {
             for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
             return copy
         }
+    }
+}
+
+private final class TextPromise: NSObject, NSPasteboardItemDataProvider {
+    private let text: String
+    private(set) var wasTaken = false
+    init(_ text: String) { self.text = text }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        wasTaken = true
+        item.setString(text, forType: type)
     }
 }

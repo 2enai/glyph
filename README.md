@@ -1,103 +1,89 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="An ink ring"></p>
+
 # Glyph
 
-**Give voice a shape. 让声音拥有形状。**
+**Give voice a shape.** Voice input for the Mac that works in any app and runs entirely on your machine.
 
-Mac 上的全局语音输入。双击 Control 说话，中文、英文、中英夹杂都行，文字直接进输入框。识别和整理都在本机跑，不联网。
+[简体中文](README.zh-CN.md)
 
-需要 Apple 芯片和 macOS 26。
+Press Control twice, talk, press it once more. The text appears where your cursor is. Glyph is built for people who mix Chinese and English in one sentence, and it also handles the other languages Qwen3-ASR knows.
 
-## 第一次使用
+<p align="center"><img src="docs/window.png" width="560" alt="The floating window showing a sentence that mixes Chinese and English"></p>
 
-打开 Glyph，点“开始说话”就能先试一句，这一步只需要允许麦克风。
+- **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Only model downloads use the network.
+- **Live.** Text shows up while you talk, usually final within a second after you stop.
+- **Tidy, not creative.** A small language model removes fillers and keeps the corrected version when you correct yourself. Every edit is checked by plain code. If it changed what you said, your own words are used.
+- **Any trigger.** Control, Option or Command, a foot pedal, a gamepad, a Stream Deck, a script.
 
-想在任何 app 里用快捷键，按“开始使用”页列出的步骤做完：
+Needs a Mac with Apple silicon and macOS 26. The interface is in English and Chinese.
 
-1. **麦克风**：点“允许”。
-2. **辅助功能**：在系统设置里打开 Glyph 的开关。响应快捷键和往输入框里放文字都靠它。
-3. **系统听写的快捷键**：macOS 自带的听写可能也用“按两下 Control”，会和 Glyph 一起弹出来。在“键盘 > 听写”里换掉或关掉。也可以在 Glyph 的“通用”页换一个触发键。
-4. **识别模型**：点“下载”。中断了再点一次会接着下。
+## Install
 
-都做完后，关掉窗口 Glyph 就只留在菜单栏。想再打开窗口，在“应用程序”里双击 Glyph。
-
-## 用法
-
-| 想做什么 | 怎么按 |
-| --- | --- |
-| 开始说话 | 双击 Control |
-| 说完 | 再按一下 Control |
-| 按住说话 | 第二下按住不放，松开就完成 |
-| 取消 | esc |
-
-说话时屏幕底部有一个小浮窗，文字边说边出来，放进输入框后立刻消失。
-
-文字去哪里：
-
-- 光标在输入框里：直接输入，原来的剪贴板内容会放回去。
-- 不在输入框里，或者是密码框：复制到剪贴板。
-- 分辨不出来（有些网页和 Electron app）：尝试输入，同时在剪贴板留一份。
-
-单次最长 10 分钟。
-
-### 外接设备
-
-“外接设备”页点“连接一个按钮”，再按一下脚踏板、小键盘、翻页笔或手柄上的按钮。需要“输入监控”权限，授权后重开 Glyph。
-
-Glyph 不会拦下设备原本发出的按键。如果按钮会打出字符，先用设备自带的软件把它改成 F13 到 F19。
-
-Stream Deck、快捷指令、脚本可以打开这些网址：`glyph://toggle`、`glyph://start`、`glyph://finish`、`glyph://cancel`。在终端里用 `open -g glyph://toggle`。
-
-### 常用词
-
-把人名、产品名、技术词写进“常用词”，识别时会优先往这些词上靠。放最常说错的几十个就够。
-
-## 模型
-
-| 引擎 | 合成的中英术语句错误率 | 真人中英夹杂错误率 | 下载大小 |
-| --- | --- | --- | --- |
-| Qwen3-ASR 1.7B（默认） | 1.9% | 约 13.5% | 2.5 GB |
-| Qwen3-ASR 0.6B | 4.2% | 13.3% | 1.0 GB |
-| 苹果系统识别 | 24.5% | 36.4% | 无 |
-
-错误率按中文字和英文单词计算，越低越好。样本很小：14 句合成语音、40 句真人录音，只适合比较高低。
-
-“AI 整理”用 Qwen3.5 2B（1.7 GB）去口头禅、处理改口、补标点。每处改动都要过 `PolishGuard` 检查：只能删口头禅、重复和被改口的话，不能换词、翻译或编数字。没通过就用原话。
-
-在 M1 Pro 上，6 到 8 秒的录音说完后等 0.7 到 1.5 秒。1.7B 加整理模型约占 4.2 GB 内存，0.6B 加整理模型约 2.3 GB。30 分钟不用会自动释放，下次使用时重新加载，通常 3 秒，内存紧张时可能要十几秒。加载时可以照常说话。
-
-## 隐私
-
-- 录音只在内存里，识别完就丢弃。
-- 只有下载模型会联网。苹果识别用的语言包由 macOS 自己下载。
-- 快捷键监听只看触发键、esc 和“有没有按别的键”，不记录内容。
-- 历史保留最近 100 条，只存在本机，可以在“通用”页关闭。
-
-## 构建
+There is no ready-made download yet, so you build it yourself. You need Xcode 26.
 
 ```bash
+git clone https://github.com/huangdawei/glyph.git
+cd glyph
 scripts/build.sh --install
 ```
 
-编译、签名并装到 `/Applications`。只需要 Xcode，不需要 Metal Toolchain：脚本会从 PyPI 下载 MLX 官方编译好的 `mlx.metallib` 并校验。升级 mlx-swift 时，要同时更新脚本里的 `METAL_URL` 和 `METAL_SHA`。
+This puts Glyph into `/Applications`. Open it, click **Start Talking** and try a sentence. To use the shortcut everywhere, follow the steps on the **Get Started** page:
 
-签名用钥匙串里的 Apple Development 证书。没有证书时用临时签名，那样每次重新构建后都要重新授权。
+1. **Microphone**: click Allow.
+2. **Accessibility**: turn Glyph on in System Settings. It is needed to notice the shortcut and to put text into other apps.
+3. **Dictation**: macOS may use the same shortcut for its own dictation. Change it there, or pick another key for Glyph under **General**.
+4. **Speech model**: click Download. An interrupted download continues where it stopped.
 
-```bash
-swift test
-```
+Glyph is signed with the Apple Development certificate in your keychain. Without one it gets a temporary signature, and macOS asks for the permissions again after every build.
 
-`--simulate` 用 16 kHz 音频文件跑完整流程，不碰麦克风、剪贴板和其他 app。换成 `--demo` 会同时在屏幕上显示浮窗。`GLYPH_ENGINE` 可以设成 `qwenSmall` 或 `apple`。
+## Use
 
-```bash
-/Applications/Glyph.app/Contents/MacOS/Glyph --simulate 录音.wav
-```
-
-### 代码结构
-
-| 目录 | 内容 |
+| To | Do this |
 | --- | --- |
-| `Sources/Glyph` | 菜单栏 app：触发、录音、输入文字、界面 |
-| `Sources/GlyphCore` | 不依赖模型的逻辑：双击判断、焦点判断、分段、整理检查、模型下载 |
-| `Sources/QwenASR` | Qwen3-ASR 推理和文字整理，部分代码来自 mlx-audio-swift |
-| `Sources/glyph-eval` | 测错误率的命令行工具 |
+| start | press Control twice |
+| finish | press Control once |
+| push to talk | hold the second press, let go to finish |
+| cancel | press esc |
 
-第三方许可见 [ThirdPartyNotices.md](ThirdPartyNotices.md)。
+Where the text goes:
+
+- **The cursor is in a text field:** it is typed there, and your clipboard is put back afterwards if macOS lets Glyph read it.
+- **No text field, or a password field:** it goes to the clipboard.
+- **The app does not say** (some web pages, for example): Glyph tries to type it and also leaves it on the clipboard. If nothing takes the text, it tells you to paste.
+
+One recording can last up to ten minutes.
+
+**Vocabulary.** Add names and technical terms that often go wrong. A few dozen are enough.
+
+**Devices.** On the **Devices** page click **Connect a Button**, then press the button on your pedal, macro pad, presenter or gamepad. Glyph does not swallow the key the device sends, so if it types a character, first remap it to F13–F19.
+
+**Scripts.** Open `glyph://toggle`, `glyph://start`, `glyph://finish` or `glyph://cancel`, for example with `open -g glyph://toggle`.
+
+## Models
+
+| Engine | Errors, synthetic speech | Errors, real speech | Download |
+| --- | --- | --- | --- |
+| Qwen3-ASR 1.7B (default) | 1.9% | about 13.5% | 2.5 GB |
+| Qwen3-ASR 0.6B | 4.2% | 13.3% | 1.0 GB |
+| Apple's recognizer | 24.5% | 36.4% | none |
+
+Errors are counted per Chinese character and English word, on sentences that mix both languages. The samples are small, 14 synthetic sentences and 40 real recordings, so use the numbers to compare engines and not as a benchmark.
+
+Tidying up uses Qwen3.5 2B, another 1.7 GB. It is optional.
+
+On an M1 Pro, 6 to 8 seconds of speech take 0.4 to 1.5 seconds after you stop. The 1.7B model with tidying up uses about 4.2 GB of memory, the 0.6B model about 2.3 GB. Memory is freed after 30 minutes without use.
+
+## Privacy
+
+- Audio stays in memory and is dropped as soon as it is recognized.
+- Nothing you say leaves the Mac. Glyph only goes online to download models, each checked against a pinned SHA-256. Language files for Apple's recognizer are downloaded by macOS.
+- The shortcut listener looks at the trigger key, esc, and whether any other key was pressed. It does not record which one.
+- The last 100 texts are kept on this Mac. You can turn that off under **General**.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out and how to test it.
+
+## License
+
+[MIT](LICENSE). Parts of the speech recognition code come from [mlx-audio-swift](https://github.com/Blaizzy/mlx-audio-swift), also MIT. The models are Apache 2.0. Details are in [ThirdPartyNotices.md](ThirdPartyNotices.md).

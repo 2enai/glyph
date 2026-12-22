@@ -43,7 +43,8 @@ final class DictationController {
     /// The newest live text and the samples it covers.
     @ObservationIgnored private var preview: (text: String, from: Int, to: Int)?
 
-    static let maxDuration: TimeInterval = 600
+    /// Stops by itself after this long.
+    @ObservationIgnored var maxDuration: TimeInterval = 600
 
     init(prefs: Preferences, store: ModelStore) {
         self.prefs = prefs
@@ -70,7 +71,7 @@ final class DictationController {
         guard !phase.isBusy else { return }
         self.receiver = receiver
         if let spec = prefs.engine.spec, !store.isInstalled(spec) {
-            fail("识别模型还没下载，打开 Glyph 设置下载")
+            fail(L("识别模型还没下载，打开 Glyph 设置下载"))
             return
         }
         session += 1
@@ -79,6 +80,8 @@ final class DictationController {
         parts = []
         preview = nil
         finishedSamples = 0
+        // Without this, stopping before the microphone is up would type the last dictation again.
+        recorder.discard()
         startedAt = Date()
         stopFlag = Flag()
         set(.recording)
@@ -86,16 +89,16 @@ final class DictationController {
         Task {
             do {
                 if let simulatedAudio {
-                    recorder.startSimulated(simulatedAudio)
+                    recorder.startSimulated(session: current, simulatedAudio)
                 } else {
                     guard await AVCaptureDevice.requestAccess(for: .audio) else {
-                        throw Problem("没有麦克风权限，打开 Glyph 设置授权")
+                        throw Problem(L("没有麦克风权限，打开 Glyph 设置授权"))
                     }
                     guard current == session, phase == .recording else { return }
-                    try await recorder.start(deviceUID: prefs.microphoneUID)
+                    try await recorder.start(session: current, deviceUID: prefs.microphoneUID)
                     TextInserter.prepare()
                 }
-                guard current == session, phase == .recording else { await recorder.stop(); return }
+                guard current == session, phase == .recording else { await recorder.stop(session: current); return }
                 if prefs.sounds { Sounds.start.play() }
                 listenTask = Task { await listen(current) }
             } catch {
@@ -112,7 +115,8 @@ final class DictationController {
         Task {
             // Let the tail of the last word arrive.
             try? await Task.sleep(for: .milliseconds(150))
-            await recorder.stop()
+            guard current == session else { return }
+            await recorder.stop(session: current)
             if prefs.sounds { Sounds.stop.play() }
             await listenTask?.value
             guard current == session else { return }
@@ -128,10 +132,19 @@ final class DictationController {
 
     func cancel() {
         guard phase.isBusy else { return }
+        stopAndDiscard()
+        set(.idle)
+    }
+
+    /// Ends the session without a result. Audio is only kept while it is needed.
+    private func stopAndDiscard() {
+        let ended = session
         session += 1
         stopFlag.raise()
-        set(.idle)
-        Task { await recorder.stop() }
+        Task {
+            await recorder.stop(session: ended)
+            if session == ended + 1 { recorder.discard() }
+        }
     }
 
     /// Puts the interface into a given state for `--shots`.
@@ -172,7 +185,7 @@ final class DictationController {
             try await service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale)
         } catch {
             isLoadingModel = false
-            if current == session, phase == .recording { await recorder.stop(); fail(error.localizedDescription) }
+            if current == session, phase == .recording { fail(error.localizedDescription) }
             return
         }
         isLoadingModel = false
@@ -182,7 +195,7 @@ final class DictationController {
         var previewed = 0
         while current == session, phase == .recording {
             try? await Task.sleep(for: .milliseconds(80))
-            if Date().timeIntervalSince(startedAt) > Self.maxDuration { finish(); return }
+            if Date().timeIntervalSince(startedAt) > maxDuration { finish(); return }
             let pending = recorder.samples(from: finishedSamples)
 
             if let cut = segmenter.cut(in: pending[...]) {
@@ -223,13 +236,14 @@ final class DictationController {
 
     private func deliver(_ tail: String, session current: Int) async {
         let raw = Segmenter.join(parts.map(\.raw) + [tail])
-        guard !raw.isEmpty else { fail("没听到说话"); return }
+        guard !raw.isEmpty else { fail(L("没听到说话")); return }
         liveText = live(tail)
         if prefs.polish { set(.polishing) }
         let last = await tidy(tail)
         guard current == session else { return }
         let text = TextNormalizer.normalize(Segmenter.join(parts.map(\.text) + [last]), spacing: prefs.spacing)
-        guard !text.isEmpty else { fail("没听到说话"); return }
+        guard !text.isEmpty else { fail(L("没听到说话")); return }
+        recorder.discard()
         liveText = text
         prefs.remember(text, raw: TextNormalizer.normalize(raw, spacing: prefs.spacing))
         let outcome: TextInserter.Outcome
@@ -248,8 +262,7 @@ final class DictationController {
     }
 
     private func fail(_ message: String) {
-        session += 1
-        stopFlag.raise()
+        stopAndDiscard()
         set(.failed(message))
         settle(after: 2.6)
     }

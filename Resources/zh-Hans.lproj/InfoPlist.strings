@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "把你说的话转成文字。录音只在内存里，识别完就丢弃。";
+"NSSpeechRecognitionUsageDescription" = "选择“苹果系统识别”时，用系统自带的识别把语音转成文字。";

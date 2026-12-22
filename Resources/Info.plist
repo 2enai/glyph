@@ -10,12 +10,12 @@
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.0</string>
 	<key>CFBundleVersion</key><string>1</string>
-	<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
 	<key>LSMinimumSystemVersion</key><string>26.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
-	<key>NSMicrophoneUsageDescription</key><string>把你说的话转成文字。录音只在内存里，识别完就丢弃。</string>
-	<key>NSSpeechRecognitionUsageDescription</key><string>选择“苹果系统识别”时，用系统自带的识别把语音转成文字。</string>
+	<key>NSMicrophoneUsageDescription</key><string>Turns what you say into text. Audio stays in memory and is dropped once recognized.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Used when you choose Apple as the recognition engine.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
