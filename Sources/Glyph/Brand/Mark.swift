@@ -27,7 +27,7 @@ extension InkRing {
     }
 }
 
-/// The ring above a valley in fog, as in Arrival.
+/// The ring above a valley in fog, as in Arrival. It sits in the middle, the hills stay clear of it.
 struct AppIcon: View {
     /// Below about 64 pixels the hairs, the grain and the far hills only turn to dirt.
     var small = false
@@ -52,22 +52,22 @@ struct AppIcon: View {
                 startPoint: .top, endPoint: .bottom)
             // Wide enough not to look like a lamp.
             RadialGradient(
-                colors: [.white.opacity(0.62), .white.opacity(0)], center: UnitPoint(x: 0.5, y: 0.46),
+                colors: [.white.opacity(0.62), .white.opacity(0)], center: .center,
                 startRadius: 0, endRadius: 520)
             if small {
                 InkRing.small(open: false).path(in: CGRect(x: 0, y: 0, width: 610, height: 610))
-                    .fill(Color.ink).frame(width: 610, height: 610).offset(y: -46)
+                    .fill(Color.ink).frame(width: 610, height: 610)
             } else {
                 // The fog between the hills hides their feet.
-                Hills(heights: [0.80, 0.765, 0.79, 0.835, 0.80, 0.77])
+                Hills(heights: [0.85, 0.815, 0.84, 0.885, 0.85, 0.82])
                     .fill(LinearGradient(
-                        stops: [.init(color: far, location: 0.76), .init(color: fog.opacity(0), location: 0.90)],
+                        stops: [.init(color: far, location: 0.81), .init(color: fog.opacity(0), location: 0.95)],
                         startPoint: .top, endPoint: .bottom))
                     .blur(radius: 5)
-                Inked(ring: .logo, color: .ink).frame(width: 660, height: 660).offset(y: -58)
+                Inked(ring: .logo, color: .ink).frame(width: 620, height: 620)
             }
-            Hills(heights: [0.885, 0.90, 0.925, 0.915, 0.885, 0.865])
-                .fill(LinearGradient(colors: [near, near.opacity(0.8)], startPoint: UnitPoint(x: 0.5, y: 0.86), endPoint: .bottom))
+            Hills(heights: [0.905, 0.92, 0.945, 0.935, 0.905, 0.885])
+                .fill(LinearGradient(colors: [near, near.opacity(0.8)], startPoint: UnitPoint(x: 0.5, y: 0.88), endPoint: .bottom))
                 .blur(radius: small ? 0 : 2)
         }
     }
