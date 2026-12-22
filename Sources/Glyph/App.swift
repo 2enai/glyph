@@ -105,14 +105,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSPasteboard.general.setString(text, forType: .string)
     }
 
+    static let settingsStyle: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+
     private func showSettings(_ page: Page) {
+        app.page = page
         window?.delegate = nil
         window?.close()
         // While there is a window, Glyph sits in the Dock and in ⌘Tab like any other app.
         NSApp.setActivationPolicy(.regular)
-        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: app, page: page)))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: app)))
         window.title = "Glyph"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.styleMask = Self.settingsStyle
         window.setContentSize(CGSize(width: 780, height: 600))
         window.isReleasedWhenClosed = false
         window.delegate = self

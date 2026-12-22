@@ -3,7 +3,7 @@ import AVFoundation
 import GlyphCore
 import SwiftUI
 
-/// Checks that need the real app but not a person: `Glyph --icon`, `--shots`, `--install`, `--simulate`.
+/// Checks that need the real app but not a person: `Glyph --icon`, `--shots`, `--check`, `--install`, `--simulate`.
 @MainActor
 enum DevTools {
     static func runIfRequested() -> Bool {
@@ -13,6 +13,7 @@ enum DevTools {
         switch args[1] {
         case "--icon": icon(to: args[2]); exit(0)
         case "--shots": Task { await shots(to: args[2]); exit(0) }
+        case "--check": Task { exit(await clickThrough() ? 0 : 1) }
         case "--install": Task { await install(Array(args.dropFirst(2))); exit(0) }
         case "--simulate": Task { await simulate(Array(args.dropFirst(2))); exit(0) }
         case "--demo": Task { await simulate(Array(args.dropFirst(2)), onScreen: true); exit(0) }
@@ -115,6 +116,40 @@ enum DevTools {
         return Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
     }
 
+    /// Clicks every row of the settings sidebar and checks that its page opens. Needs to be in
+    /// front for about three seconds: a click on a background window only activates it.
+    private static func clickThrough() async -> Bool {
+        let before = NSWorkspace.shared.frontmostApplication
+        defer { before?.activate() }
+        let app = AppState(prefs: Preferences(defaults: UserDefaults(suiteName: "glyph.check")!))
+        NSApp.setActivationPolicy(.regular)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: app)))
+        window.styleMask = AppDelegate.settingsStyle
+        window.isReleasedWhenClosed = false
+        window.setContentSize(CGSize(width: 780, height: 600))
+        window.center()
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        guard let list = firstTable(in: window.contentView!) else { print("no sidebar"); return false }
+        print("in front: \(NSApp.isActive && window.isKeyWindow)")
+        var passed = true
+        for (row, page) in Array(Page.allCases.enumerated()).reversed() {
+            let area = list.convert(list.rect(ofRow: row), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.postEvent(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: area.midX, y: area.midY), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: row + 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!, atStart: false)
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            let opened = app.page == page
+            passed = passed && opened
+            print("\(opened ? "ok  " : "FAIL") click \(page.title), shows \(app.page.title)")
+        }
+        return passed
+    }
+
     /// Renders every page and HUD state off screen.
     private static func shots(to folder: String) async {
         let prefs = Preferences(defaults: UserDefaults(suiteName: "glyph.shots")!)
@@ -125,7 +160,8 @@ enum DevTools {
         let app = AppState(prefs: prefs)
         for dark in [false, true] {
             for page in Page.allCases {
-                let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: app, page: page)))
+                app.page = page
+                let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: app)))
                 window.setContentSize(CGSize(width: 780, height: 640))
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 window.setFrameOrigin(CGPoint(x: -4000, y: -4000))

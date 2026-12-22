@@ -11,6 +11,8 @@ final class AppState {
     let store: ModelStore
     let dictation: DictationController
 
+    /// The settings page on screen.
+    var page = Page.start
     private(set) var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
     private(set) var accessibility = AXIsProcessTrusted()
     private(set) var dictationConflict = SystemDictation.usesDoubleControl

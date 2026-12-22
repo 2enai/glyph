@@ -5,7 +5,8 @@ import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
     case start, recognition, words, device, history, general
-    var id: String { rawValue }
+    /// The sidebar selects by id, so this has to be the page itself.
+    var id: Self { self }
     var title: String {
         switch self {
         case .start: "开始使用"
@@ -29,19 +30,23 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    @Bindable var app: AppState
-    @State var page: Page? = .start
+    let app: AppState
+
+    /// A click on the empty part of the sidebar clears the selection. Stay on the page then.
+    private var selection: Binding<Page?> {
+        Binding { app.page } set: { if let page = $0 { app.page = page } }
+    }
 
     var body: some View {
         NavigationSplitView {
-            List(Page.allCases, selection: $page) { page in
+            List(Page.allCases, selection: selection) { page in
                 Label(page.title, systemImage: page.symbol)
                     .badge(page == .start && !app.isReady ? Text("待完成") : nil)
             }
             .navigationSplitViewColumnWidth(180)
         } detail: {
             Group {
-                switch page ?? .start {
+                switch app.page {
                 case .start: StartPage(app: app)
                 case .recognition: RecognitionPage(app: app, prefs: app.prefs)
                 case .words: WordsPage(prefs: app.prefs)
@@ -51,7 +56,7 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle((page ?? .start).title)
+            .navigationTitle(app.page.title)
         }
         .environment(\.locale, Locale(identifier: "zh_CN"))
         .frame(minWidth: 720, minHeight: 520)
