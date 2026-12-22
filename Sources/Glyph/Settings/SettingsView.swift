@@ -3,7 +3,7 @@ import GlyphCore
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case start, recognition, words, device, history, general
+    case start, general, recognition, words, device, history
     /// The sidebar selects by id, so this has to be the page itself.
     var id: Self { self }
     var title: String {

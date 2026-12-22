@@ -30,10 +30,16 @@ extension SelfTest {
 
     static var window: NSWindow { delegate.window! }
 
+    /// Somebody using the Mac meanwhile is not a failure of Glyph.
     static func requireActive() {
-        guard !NSApp.isActive else { return }
-        note("STOPPED: another app came to the front (\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"))")
+        guard !NSApp.isActive || !window.isVisible else { return }
+        note("STOPPED: \(window.isVisible ? "another app came to the front" : "the window was closed") (\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"))")
         leave(2)
+    }
+    private static func missing(_ name: String) {
+        requireActive()
+        check("\(name) is on the page", false, "on \(app.page)")
+        DevTools.capture(window.contentView!, "\(folder)/missing-\(failures).png")
     }
 
     /// Scrolls a control into view and says where it ended up.
@@ -61,7 +67,7 @@ extension SelfTest {
 
     /// A mouse click in the middle of the control, delivered to the window like any other.
     static func click(_ node: Node?, _ name: String) async {
-        guard let node else { return check("\(name) is on the page", false) }
+        guard let node else { return missing(name) }
         let frame = await reveal(node)
         requireActive()
         let top = NSScreen.screens[0].frame.maxY
@@ -98,22 +104,38 @@ extension SelfTest {
         check("switch \(text)", middle == !before && value() == before, "\(before) \(middle) \(value())")
     }
     static func choose(_ item: String, beside text: String) async {
-        guard let popup = find("AXMenuButton", beside: text) else { return check("menu \(text) is on the page", false) }
+        guard let popup = find("AXMenuButton", beside: text) else { return missing("menu \(text)") }
         let frame = await reveal(popup)
         requireActive()
         let back = CGEvent(source: nil)?.location
+        // Opening and closing take as long as they take, more so on a busy Mac.
+        var isOpen = false
+        let center = NotificationCenter.default
+        let watchers = [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)].map { name, value in
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in isOpen = value }
+        }
+        defer { watchers.forEach(center.removeObserver) }
         await pointerClick(CGPoint(x: frame.midX, y: frame.midY))
-        await pause(0.35)
+        let start = Date()
         // An open menu belongs to the app, not to the button it came from.
         let me = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
-        if let place = place(of: item, in: me) {
-            await pointerClick(CGPoint(x: place.midX, y: place.midY))
+        var target: CGRect?
+        await wait(3) {
+            if isOpen { target = place(of: item, in: me) }
+            return target != nil
+        }
+        note("     menu \(text) opened after \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+        if let target {
+            await pause(0.15)
+            await pointerClick(CGPoint(x: target.midX, y: target.midY))
         } else {
-            check("menu \(text) lists \(item)", false)
-            for down in [true, false] {
+            requireActive()
+            check("menu \(text) lists \(item)", false, "open \(isOpen), clicked \(frame), pointer at \(CGEvent(source: nil)?.location ?? .zero)")
+            for down in [true, false] where isOpen {
                 CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
             }
         }
+        await wait(3) { !isOpen }
         if let back { CGWarpMouseCursorPosition(back) }
         await pause(0.3)
     }
