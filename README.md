@@ -23,7 +23,7 @@ Needs a Mac with Apple silicon and macOS 26. The interface is in English and Chi
 There is no ready-made download yet, so you build it yourself. You need Xcode 26.
 
 ```bash
-git clone https://github.com/huangdawei/glyph.git
+git clone https://github.com/2enai/glyph.git
 cd glyph
 scripts/build.sh --install
 ```

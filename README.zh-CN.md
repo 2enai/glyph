@@ -18,7 +18,7 @@
 暂时没有现成的安装包，需要自己构建。先装好 Xcode 26，再运行：
 
 ```bash
-git clone https://github.com/huangdawei/glyph.git
+git clone https://github.com/2enai/glyph.git
 cd glyph
 scripts/build.sh --install
 ```
