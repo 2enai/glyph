@@ -36,10 +36,12 @@ for section in "$@"; do
     open -n ${background[@]+"${background[@]}"} "$APP" --args --selftest "$section" "$folder" "$WORK/speech.wav" -AppleLanguages "(zh-Hans)"
     echo "== $section"
     for _ in $(seq 150); do
-        grep -qE "^(DONE|STOPPED)" "$folder/$section.txt" 2>/dev/null && break
         sleep 1
+        grep -qE "^(DONE|STOPPED)" "$folder/$section.txt" 2>/dev/null && break
+        pgrep -f -- "--selftest $section $folder" >/dev/null || { sleep 1; break; }
     done
     cat "$folder/$section.txt" 2>/dev/null || echo "no answer"
+    grep -qE "^(DONE|STOPPED)" "$folder/$section.txt" 2>/dev/null || echo "FAIL Glyph quit or hung, see ~/Library/Logs/DiagnosticReports"
     [[ -n ${GLYPH_PICTURES:-} ]] && cp "$folder"/*.png "$GLYPH_PICTURES" 2>/dev/null
     grep -q "^DONE all passed" "$folder/$section.txt" 2>/dev/null || result=1
 done

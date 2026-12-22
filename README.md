@@ -56,6 +56,8 @@ One recording can last up to ten minutes.
 
 **Vocabulary.** Add names and technical terms that often go wrong. A few dozen are enough.
 
+**Corrections.** When a word still comes out wrong, click **Correct** next to the sentence in **History** and fix it. If it was a misheard word, Glyph offers to remember it and writes it your way from then on.
+
 **Devices.** On the **Devices** page click **Connect a Button**, then press the button on your pedal, macro pad, presenter or gamepad. Glyph does not swallow the key the device sends, so if it types a character, first remap it to F13–F19.
 
 **Scripts.** Open `glyph://toggle`, `glyph://start`, `glyph://finish` or `glyph://cancel`, for example with `open -g glyph://toggle`.
@@ -72,7 +74,7 @@ Errors are counted per Chinese character and English word, on sentences that mix
 
 Tidying up uses Qwen3.5 2B, another 1.7 GB. It is optional.
 
-On an M1 Pro, 6 to 8 seconds of speech take 0.4 to 1.5 seconds after you stop. The 1.7B model with tidying up uses about 4.2 GB of memory, the 0.6B model about 2.3 GB. Memory is freed after 30 minutes without use.
+On an M1 Pro, 6 to 8 seconds of speech take 0.4 to 1.5 seconds after you stop. With tidying up, the 1.7B model uses about 4.3 GB of memory and the 0.6B model about 2.9 GB. It is freed after five minutes without use, or as soon as you stop talking when macOS runs short of memory. Loading the models again takes about two seconds and happens while you talk. On a Mac that is out of memory it can take more than ten.
 
 ## Privacy
 

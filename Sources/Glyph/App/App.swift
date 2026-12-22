@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        showSettings(app.isReady ? .recognition : .start)
+        showSettings()
         return false
     }
 
@@ -109,13 +109,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func openStart() { showSettings(.start) }
-    @objc private func openSettings() { showSettings(.recognition) }
+    @objc private func openSettings() { showSettings() }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func toggle() { app.dictation.toggle() }
     @objc private func copyLast() {
         guard let text = app.prefs.history.first?.text else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Whatever is being edited in an open window stays.
+    private func showSettings() {
+        guard let window, window.isVisible || window.isMiniaturized else { return showSettings(app.isReady ? .recognition : .start) }
+        window.deminiaturize(nil)
+        bringWindowForward()
     }
 
     private func showSettings(_ page: Page) {

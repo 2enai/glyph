@@ -71,9 +71,32 @@ extension SelfTest {
         dictation.maxDuration = 600
 
         delivered = []
-        await dictation.service.unload(ifIdleSince: dictation.service.idleMark)
-        _ = await whole()
+        dictation.freeModels()  // what a warning from macOS leads to
+        check("memory goes back when it runs short", await wait(3) { memory() < 0.8 }, String(format: "%.2f GB", memory()))
+        let afterwards = await whole()
         check("works again after models were freed", delivered == [expected], "\(delivered)")
+        note(String(format: "     after stopping %.2fs", afterwards))
+        dictation.start()
+        await pause(0.3)
+        let loaded = memory()
+        dictation.freeModels()
+        await pause(0.1)
+        check("a warning while talking waits", memory() > loaded - 0.3, String(format: "%.2f to %.2f GB", loaded, memory()))
+        await wait(8) { dictation.recorder.count >= audio.count }
+        dictation.finish()
+        await wait(20) { !phase.isBusy }
+        check("the text is the same", delivered == [expected, expected], "\(delivered)")
+        check("then memory goes back", await wait(3) { memory() < 0.8 }, String(format: "%.2f GB", memory()))
+
+        dictation.idleLimit = 1
+        for (name, end) in [("cancelled", dictation.cancel), ("silent", dictation.finish)] {
+            dictation.start()
+            if name == "cancelled" { await wait(8) { memory() > 1 } }
+            end()
+            await wait(8) { !phase.isBusy }
+            check("memory goes back after a \(name) dictation", await wait(6) { memory() < 0.8 }, String(format: "%.2f GB", memory()))
+        }
+        dictation.idleLimit = 300
 
         delivered = []
         dictation.start()

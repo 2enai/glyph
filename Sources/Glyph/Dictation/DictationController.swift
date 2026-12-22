@@ -43,6 +43,14 @@ final class DictationController {
     /// The newest live text and the samples it covers.
     @ObservationIgnored private var preview: (text: String, from: Int, to: Int)?
 
+    /// macOS runs short of memory.
+    @ObservationIgnored private let memoryWarning = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+
+    @ObservationIgnored private var wasWarned = false
+    /// How long the models stay after they were last used.
+    @ObservationIgnored var idleLimit: TimeInterval = 5 * 60
+    @ObservationIgnored private var preloads = 0
+
     /// Stops by itself after this long.
     @ObservationIgnored var maxDuration: TimeInterval = 600
 
@@ -50,6 +58,8 @@ final class DictationController {
         self.prefs = prefs
         self.store = store
         service = SpeechService(store: store)
+        memoryWarning.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.freeModels() } }
+        memoryWarning.activate()
     }
 
     // MARK: Commands
@@ -57,9 +67,11 @@ final class DictationController {
     /// Loads models ahead of time so the first dictation is as fast as the rest.
     func preload() {
         if let spec = prefs.engine.spec, !store.isInstalled(spec) { return }
+        preloads += 1
         Task {
             try? await service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale)
-            if prefs.polish { await service.warmUpPolisher() }
+            if prefs.polish, !wasWarned { await service.warmUpPolisher() }
+            preloads -= 1
             scheduleUnload()
         }
     }
@@ -189,6 +201,7 @@ final class DictationController {
             return
         }
         isLoadingModel = false
+        guard current == session else { return }
         if prefs.polish { Task { await service.warmUpPolisher() } }
 
         let segmenter = Segmenter()
@@ -231,7 +244,13 @@ final class DictationController {
     private func live(_ tail: String) -> String {
         // The model ends every pass with a full stop. Midway through a sentence that is wrong.
         let open = String(tail.reversed().drop { "。.，,、 ".contains($0) }.reversed())
-        return TextNormalizer.normalize(Segmenter.join(parts.map(\.text) + [open]), spacing: prefs.spacing)
+        return clean(parts.map(\.text) + [open])
+    }
+
+    /// What the user has corrected before is corrected here, in the live text and in the result.
+    private func clean(_ parts: [String]) -> String {
+        let text = TextNormalizer.normalize(Segmenter.join(parts), spacing: prefs.spacing)
+        return Corrections.apply(prefs.corrections, to: text, spacing: prefs.spacing)
     }
 
     private func deliver(_ tail: String, session current: Int) async {
@@ -241,11 +260,15 @@ final class DictationController {
         if prefs.polish { set(.polishing) }
         let last = await tidy(tail)
         guard current == session else { return }
-        let text = TextNormalizer.normalize(Segmenter.join(parts.map(\.text) + [last]), spacing: prefs.spacing)
+        let text = clean(parts.map(\.text) + [last])
         guard !text.isEmpty else { fail(L("没听到说话")); return }
         recorder.discard()
         liveText = text
-        prefs.remember(text, raw: TextNormalizer.normalize(raw, spacing: prefs.spacing))
+        // A word said into Glyph's own text fields belongs to what is being edited there. In the
+        // history it would push away the very entry somebody is correcting.
+        if receiver != nil || TextInserter.ownEditor == nil {
+            prefs.remember(text, raw: TextNormalizer.normalize(raw, spacing: prefs.spacing))
+        }
         let outcome: TextInserter.Outcome
         if let receiver {
             receiver(text)
@@ -258,7 +281,6 @@ final class DictationController {
         } else {
             set(.idle)
         }
-        scheduleUnload()
     }
 
     private func fail(_ message: String) {
@@ -268,8 +290,10 @@ final class DictationController {
     }
 
     private func set(_ new: Phase) {
+        let hasEnded = phase.isBusy && !new.isBusy
         phase = new
         onPhaseChange?(new)
+        if hasEnded { scheduleUnload() }
     }
 
     private func settle(after seconds: Double) {
@@ -280,12 +304,22 @@ final class DictationController {
         }
     }
 
+    /// The models take 3 to 4 GB. Loading them again takes about two seconds, while the next
+    /// sentence is being spoken. Only on a Mac that is out of memory it can take a lot longer.
     private func scheduleUnload() {
+        if wasWarned { freeModels() }
         Task {
             let mark = await service.idleMark
-            try? await Task.sleep(for: .seconds(30 * 60))
-            await service.unload(ifIdleSince: mark)
+            try? await Task.sleep(for: .seconds(idleLimit))
+            if !phase.isBusy { await service.unload(ifIdleSince: mark) }
         }
+    }
+
+    /// At once, or as soon as they are no longer in use.
+    func freeModels() {
+        wasWarned = phase.isBusy || preloads > 0
+        guard !wasWarned else { return }
+        Task { await service.unload(ifIdleSince: service.idleMark) }
     }
 }
 

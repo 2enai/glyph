@@ -33,10 +33,10 @@ public enum TextNormalizer {
         return out
     }
 
-    private static func needsSpace(_ a: Character, _ b: Character) -> Bool {
+    static func needsSpace(_ a: Character, _ b: Character) -> Bool {
         (isHan(a) && isLatinOrDigit(b)) || (isLatinOrDigit(a) && isHan(b)) || (a == "%" && isHan(b))
     }
-    private static func isHan(_ c: Character) -> Bool {
+    static func isHan(_ c: Character) -> Bool {
         guard let v = c.unicodeScalars.first?.value else { return false }
         return (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v)
     }

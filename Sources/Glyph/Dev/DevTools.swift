@@ -62,6 +62,7 @@ enum DevTools {
     /// Runs whole dictations on audio files, in an isolated settings domain, without
     /// touching the microphone, the clipboard or any other app.
     /// `--demo` also shows the floating window, and saves its frames to GLYPH_FRAMES if set.
+    /// With GLYPH_COLD set every file starts without a loaded model, as after a break.
     private static func simulate(_ files: [String], onScreen: Bool = false) async {
         let prefs = Preferences(domain: "glyph.simulate")
         prefs.sounds = false
@@ -84,6 +85,9 @@ enum DevTools {
         print(String(format: "models ready in %.1fs", Date().timeIntervalSince(loading)))
         for file in files {
             guard let audio = try? readAudio(file) else { print("cannot read \(file)"); continue }
+            if ProcessInfo.processInfo.environment["GLYPH_COLD"] != nil {
+                await controller.service.unload(ifIdleSince: controller.service.idleMark)
+            }
             var result: String?
             var previews = 0
             var last = ""
@@ -123,6 +127,7 @@ enum DevTools {
             HistoryItem(text: "我们定在下周一上线，然后你通知一下 QA。", raw: "我们定在周五上线，啊不对，是下周一上线，然后你通知一下 QA。"),
             HistoryItem(text: "帮我把这个 PR merge 到 main branch，然后 deploy 到 production。"),
         ]
+        prefs.corrections = [Correction(heard: "Cod", meant: "QA"), Correction(heard: "克劳德扣的", meant: "Claude Code")]
         let app = AppState(prefs: prefs)
         for dark in [false, true] {
             for page in Page.allCases {

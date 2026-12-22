@@ -59,6 +59,8 @@ struct HistoryItem: Codable, Identifiable, Equatable {
     var date = Date()
     var text: String
     var raw: String?
+    /// The text before the user corrected it.
+    var original: String?
 }
 
 @MainActor @Observable
@@ -91,6 +93,7 @@ final class Preferences {
     var keepHistory: Bool { didSet { save(keepHistory, "keepHistory"); if !keepHistory { history = [] } } }
     var microphoneUID: String? { didSet { save(microphoneUID, "microphoneUID") } }
     var vocabulary: [String] { didSet { save(vocabulary, "vocabulary") } }
+    var corrections: [Correction] { didSet { save(corrections, "corrections") } }
     var device: DeviceBinding? { didSet { save(device, "device") } }
     var downloadSource: DownloadSource { didSet { save(downloadSource, "downloadSource") } }
     var history: [HistoryItem] { didSet { save(history, "history") } }
@@ -120,6 +123,7 @@ final class Preferences {
         keepHistory = load("keepHistory", true)
         microphoneUID = load("microphoneUID", nil)
         vocabulary = load("vocabulary", Self.starterVocabulary)
+        corrections = load("corrections", [])
         device = load("device", nil)
         downloadSource = load("downloadSource", .automatic)
         history = load("history", [])
@@ -129,6 +133,8 @@ final class Preferences {
     private func save<T: Encodable>(_ value: T, _ key: String) {
         defaults.set(try? JSONEncoder().encode(value), forKey: key)
     }
+
+    func learn(_ correction: Correction) { corrections = Corrections.adding(correction, to: corrections) }
 
     func remember(_ text: String, raw: String) {
         guard keepHistory else { return }

@@ -112,6 +112,11 @@
 
 /* Vocabulary */
 "一行一个" = "One per line";
+"听错时改成" = "Fix when misheard";
+"听到左边的，就写成右边的。在“历史”里改正听错的词时，也会问你要不要记住。" = "Whenever Glyph hears the words on the left, it writes the ones on the right. When you correct a misheard word in History, Glyph asks whether to remember it here.";
+"听到的" = "Heard";
+"应该是" = "Should be";
+"添加" = "Add";
 "人名、产品名、公司名、技术词。AI 听的时候会优先往这些词上靠，比如把“鲲”听对成 Qwen。放最常说错的几十个就够，太多反而会干扰。" = "Names of people, products and companies, technical terms. Recognition leans towards these words, so “Quinn” comes out as Qwen. A few dozen that often go wrong are enough; too many get in the way.";
 
 /* Devices */
@@ -134,6 +139,15 @@
 "让它们打开上面的网址，或在终端运行 open -g glyph://toggle。" = "Have them open these links, or run open -g glyph://toggle in a terminal.";
 
 /* History */
+"改正" = "Correct";
+"改好了" = "Done";
+"以后都把“%@”改成“%@”？" = "Always change “%@” to “%@”?";
+"记住" = "Remember";
+"以后不再改“%@”？" = "Stop changing “%@”?";
+"不再改" = "Stop";
+"照旧" = "Keep";
+"不用" = "No";
+"记住了。可以在“常用词”里删除。" = "Remembered. You can delete it in Vocabulary.";
 "还没有记录" = "Nothing yet";
 "历史已关闭" = "History is off";
 "说过的话会留在这里，只存在这台 Mac 上。" = "What you say is kept here, on this Mac only.";

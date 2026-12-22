@@ -9,9 +9,14 @@ enum TextInserter {
     enum Outcome: Equatable { case inserted, copied }
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
+    /// The text field of Glyph itself that is being typed in. It needs no synthetic key presses.
+    static var ownEditor: NSTextView? {
+        guard NSApp.isActive, let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable else { return nil }
+        return editor
+    }
+
     static func deliver(_ text: String) async -> Outcome {
-        // Glyph's own text fields: no synthetic key presses needed.
-        if NSApp.isActive, let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable {
+        if let editor = ownEditor {
             editor.insertText(text, replacementRange: editor.selectedRange())
             return .inserted
         }

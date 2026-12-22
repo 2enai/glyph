@@ -281,6 +281,105 @@ extension SelfTest {
         await click(find("AXButton", "清空"), "clear button")
         check("history: clear", prefs.history.isEmpty)
 
+        func type(_ text: String) async {
+            guard let editor = window.firstResponder as? NSTextView else { return check("a text field is active", false) }
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+            await pause(0.2)
+        }
+        prefs.history = [HistoryItem(text: "通知 Cod 测一下")]
+        await pause(0.2)
+        var cursors: [NSRange?] = []
+        for i in 0..<10 {
+            await click(find("AXButton", "改正"), "correct button")
+            cursors.append((window.firstResponder as? NSTextView)?.selectedRange())
+            if i < 9 { window.firstResponder?.doCommand(by: #selector(NSResponder.cancelOperation(_:))); await pause(0.1) }
+        }
+        let end = NSRange(location: ("通知 Cod 测一下" as NSString).length, length: 0)
+        check("history: the cursor is at the end, ten times", cursors.allSatisfy { $0 == end }, "\(cursors)")
+        await type("通知 QB 测一下")
+        // What a click on the icon in the Dock does.
+        _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+        await pause(0.4)
+        check("history: opening Glyph again keeps the edit", app.page == .history && (window.firstResponder as? NSTextView)?.string == "通知 QB 测一下")
+        app.dictation.start()
+        await wait(4) { app.dictation.recorder.count >= app.dictation.simulatedAudio!.count }
+        app.dictation.finish()
+        await wait(8) { !phase.isBusy }
+        check("history: talking into the field adds to it", prefs.history.count == 1
+            && (window.firstResponder as? NSTextView)?.string.hasPrefix("通知 QB 测一下明天") == true, (window.firstResponder as? NSTextView)?.string ?? "-")
+        await type("通知 QB 测一下")
+        await click(find("AXButton", "改好了"), "done button")
+        check("history: asks about the word", find("AXStaticText", "以后都把“Cod”改成“QB”？") != nil)
+        DevTools.capture(window.contentView!, "\(folder)/history-asks.png")
+        // A typo in the correction.
+        await click(find("AXButton", "改正"), "correct button")
+        await type("通知 QA 测一下")
+        await click(find("AXButton", "改好了"), "done button")
+        check("history: correcting changes the text", prefs.history.first?.text == "通知 QA 测一下", prefs.history.first?.text ?? "-")
+        check("history: nothing is remembered without asking", prefs.corrections.isEmpty)
+        await click(find("AXButton", "记住"), "remember button")
+        check("history: the word is remembered", prefs.corrections == [Correction(heard: "Cod", meant: "QA")], "\(prefs.corrections)")
+        DevTools.capture(window.contentView!, "\(folder)/history-corrected.png")
+        prefs.history = [HistoryItem(text: "QA 是一种鱼", raw: "Cod 是一种鱼")]
+        await pause(0.2)
+        check("history: a corrected word is not shown as spoken", find("AXStaticText", "原话") == nil)
+        await click(find("AXButton", "改正"), "correct button")
+        await type("Cod 是一种鱼")
+        await click(find("AXButton", "改好了"), "done button")
+        check("history: taking a correction back asks to stop", find("AXStaticText", "以后不再改“Cod”？") != nil)
+        await click(find("AXButton", "照旧"), "keep button")
+        check("history: it can stay", prefs.corrections == [Correction(heard: "Cod", meant: "QA")], "\(prefs.corrections)")
+        check("history: still nothing wrong shown as spoken", find("AXStaticText", "原话") == nil)
+        // Correct, answer, then edit the same sentence once more.
+        prefs.history = [HistoryItem(text: "QA 也是一种鱼", raw: "Cod 也是一种鱼")]
+        await pause(0.2)
+        await click(find("AXButton", "改正"), "correct button")
+        await type("Code 也是一种鱼")
+        await click(find("AXButton", "改好了"), "done button")
+        await click(find("AXButton", "记住"), "remember button")
+        check("history: the older correction is replaced", prefs.corrections == [Correction(heard: "Cod", meant: "Code")], "\(prefs.corrections)")
+        await click(find("AXButton", "改正"), "correct button")
+        await type("Code 也是一种鱼。")
+        await click(find("AXButton", "改好了"), "done button")
+        check("history: a full stop asks nothing", prefs.history.first?.text.hasSuffix("。") == true && find("AXButton", "记住") == nil)
+        // A typo, remembered, and corrected after a look at another page.
+        (prefs.history, prefs.corrections) = ([HistoryItem(text: "通知一下 Cod")], [])
+        await pause(0.2)
+        for word in ["Code", "QA"] {
+            await click(find("AXButton", "改正"), "correct button")
+            await type("通知一下 \(word)")
+            await click(find("AXButton", "改好了"), "done button")
+            await click(find("AXButton", "记住"), "remember button")
+            if word == "Code" { await open(.words); await open(.history) }
+        }
+        check("history: a typo can be corrected later", prefs.corrections == [Correction(heard: "Cod", meant: "QA")], "\(prefs.corrections)")
+        // The correction is gone, and older texts are put right one by one.
+        (prefs.history, prefs.corrections) = ([HistoryItem(text: "QA 是一种鱼", raw: "Cod 是一种鱼")], [])
+        await pause(0.2)
+        await click(find("AXButton", "改正"), "correct button")
+        await type("Cod 是一种鱼")
+        await click(find("AXButton", "改好了"), "done button")
+        check("history: nothing to learn about a word never heard", prefs.history.first?.text == "Cod 是一种鱼" && find("AXButton", "记住") == nil)
+        prefs.corrections = [Correction(heard: "Cod", meant: "QA")]
+
+        await open(.words)
+        await click(find("AXButton", beside: "Cod"), "delete correction")
+        check("words: a correction can be deleted", prefs.corrections.isEmpty, "\(prefs.corrections)")
+        await click(nodes().first { $0.role.hasPrefix("AXText") && $0.label.contains("听到的") }, "heard field")
+        await type("开会")
+        await click(nodes().first { $0.role.hasPrefix("AXText") && $0.label.contains("应该是") }, "meant field")
+        await type("聚餐")
+        await click(find("AXButton", "添加"), "add button")
+        check("words: a correction can be added", prefs.corrections == [Correction(heard: "开会", meant: "聚餐")], "\(prefs.corrections)")
+        var typed = ""
+        app.dictation.deliverOverride = { typed = $0; return .inserted }
+        app.dictation.start()
+        await wait(4) { app.dictation.recorder.count >= app.dictation.simulatedAudio!.count }
+        app.dictation.finish()
+        await wait(8) { !phase.isBusy }
+        app.dictation.deliverOverride = nil
+        check("a dictation uses the correction", typed.contains("聚餐"), typed)
+
         prefs.history = [HistoryItem(text: "会被清掉")]
         await open(.general)
         for key in [TriggerKey.option, .rightCommand, .rightOption, .control, .off] {

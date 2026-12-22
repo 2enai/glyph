@@ -118,7 +118,7 @@ actor SpeechService {
         }.joined()
     }
 
-    /// Frees several GB when Glyph has not been used for a while.
+    /// Frees the models, unless something was recognized since `mark`.
     func unload(ifIdleSince mark: Int) {
         guard mark == generation else { return }
         asr = nil
