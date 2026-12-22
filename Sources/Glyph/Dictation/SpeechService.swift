@@ -104,18 +104,10 @@ actor SpeechService {
 
     /// Tidies each sentence that needs it. A sentence the model changed too much stays as spoken.
     func polish(_ text: String) async -> String {
-        let sentences = PolishGate.sentences(text)
-        guard sentences.contains(where: PolishGate.needsPolish) else { return text }
+        guard PolishGate.passages(text).contains(where: \.needsPolish) else { return text }
         try? await loadPolisher()
         guard let polisher else { return text }
-        return sentences.map { sentence in
-            guard PolishGate.needsPolish(sentence) else { return sentence }
-            let body = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let tidy = try? polisher.polish(body), PolishGuard.accepts(raw: body, polished: tidy) else { return sentence }
-            // Keep the space or line break that separated it from its neighbours.
-            let lead = sentence.prefix { $0.isWhitespace }, trail = sentence.reversed().prefix { $0.isWhitespace }
-            return lead + tidy + String(trail.reversed())
-        }.joined()
+        return PolishGate.tidy(text) { try? polisher.polish($1, as: $0 == .correct ? TextPolisher.correct : TextPolisher.tidy) }
     }
 
     /// Frees the models, unless something was recognized since `mark`.

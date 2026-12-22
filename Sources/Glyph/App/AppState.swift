@@ -45,8 +45,9 @@ final class AppState {
             }
         }
         dictation.onPhaseChange = { [weak self] phase in
-            self?.keys.setRecording(phase == .recording)
-            self?.onPhaseChange?(phase)
+            guard let self else { return }
+            keys.setRecording(phase == .recording, isCancellable: phase == .recording || dictation.isRecovering)
+            onPhaseChange?(phase)
         }
         device.onButton = { [weak self] in self?.deviceButton($0) }
     }

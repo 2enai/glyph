@@ -9,9 +9,9 @@ import GlyphCore
 /// microphone, and settings live in a throwaway domain.
 @MainActor
 enum SelfTest {
-    static let args = CommandLine.arguments
-    static let isRequested = args.count >= 5 && args[1] == "--selftest"
-    static var section: String { args[2] }
+    nonisolated static let args = CommandLine.arguments
+    nonisolated static let isRequested = args.count >= 5 && args[1] == "--selftest"
+    nonisolated static var section: String { args[2] }
     static var folder: String { args[3] }
     static let domain = "glyph.selftest"
 
@@ -76,6 +76,13 @@ enum SelfTest {
     static func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
         if !passed { failures += 1 }
         note("\(passed ? "ok  " : "FAIL") \(name)\(passed || detail().isEmpty ? "" : "  [\(detail())]")")
+    }
+
+    /// For what a click sets off. Says so when it took long enough to be noticed.
+    static func check(_ name: String, within seconds: Double, _ detail: @autoclosure () -> String = "", until done: () -> Bool) async {
+        let start = Date(), passed = await wait(seconds, until: done), took = Date().timeIntervalSince(start)
+        if passed, took > 0.1 { note("     \(name): \(Int(took * 1000)) ms late") }
+        check(name, passed, detail())
     }
 
     @discardableResult

@@ -27,6 +27,10 @@ struct RecognitionPage: View {
                     Line("需要下载 Qwen3.5 2B") { DownloadControl(app: app, spec: .polisher) }
                 }
                 Switch("边说边显示文字", "关掉后，说完文字才出现", isOn: $prefs.livePreview)
+            }
+
+            Block(title: "输入习惯") {
+                Switch("句末加句号", "关掉后，最后的句号省去，问号和感叹号照留", isOn: $prefs.finalStop)
                 Switch("中英文之间加空格", "用 React 写 component", isOn: $prefs.spacing)
             }
 

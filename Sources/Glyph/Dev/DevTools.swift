@@ -3,7 +3,7 @@ import AVFoundation
 import GlyphCore
 import SwiftUI
 
-/// Checks that need the real app but not a person: `Glyph --icon`, `--shots`, `--install`, `--simulate`.
+/// Checks that need the real app but not a person: `Glyph --icon`, `--shots`, `--install`, `--simulate`, `--demo`.
 @MainActor
 enum DevTools {
     static func runIfRequested() -> Bool {
@@ -16,7 +16,7 @@ enum DevTools {
         case "--target": TestTarget.run(folder: args[2])
         case "--install": Task { await install(Array(args.dropFirst(2))); exit(0) }
         case "--simulate": Task { await simulate(Array(args.dropFirst(2))); exit(0) }
-        case "--demo": Task { await simulate(Array(args.dropFirst(2)), onScreen: true); exit(0) }
+        case "--demo": Task { await demo(Array(args.dropFirst(3)), to: args[2]); exit(0) }
         default: return false
         }
         return true
@@ -61,24 +61,13 @@ enum DevTools {
 
     /// Runs whole dictations on audio files, in an isolated settings domain, without
     /// touching the microphone, the clipboard or any other app.
-    /// `--demo` also shows the floating window, and saves its frames to GLYPH_FRAMES if set.
     /// With GLYPH_COLD set every file starts without a loaded model, as after a break.
-    private static func simulate(_ files: [String], onScreen: Bool = false) async {
+    private static func simulate(_ files: [String]) async {
         let prefs = Preferences(domain: "glyph.simulate")
         prefs.sounds = false
         prefs.keepHistory = false
         if let engine = ProcessInfo.processInfo.environment["GLYPH_ENGINE"].flatMap(EngineChoice.init) { prefs.engine = engine }
         let controller = DictationController(prefs: prefs, store: ModelStore())
-        let hud = onScreen ? HUDPanel(controller: controller, prefs: prefs) : nil
-        controller.onPhaseChange = { hud?.update(for: $0) }
-        if let hud, let folder = ProcessInfo.processInfo.environment["GLYPH_FRAMES"] {
-            Task {
-                for frame in 0... {
-                    if controller.phase != .idle { capture(hud.content, "\(folder)/\(String(format: "%04d", frame)).png") }
-                    try? await Task.sleep(for: .milliseconds(66))
-                }
-            }
-        }
         let loading = Date()
         try? await controller.service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale)
         if prefs.polish { await controller.service.warmUpPolisher() }
@@ -109,6 +98,65 @@ enum DevTools {
             while controller.phase != .idle { try? await Task.sleep(for: .milliseconds(20)) }
         }
         UserDefaults.standard.removePersistentDomain(forName: "glyph.simulate")
+    }
+
+    /// Films the animation in the README: real dictations with their real timing, into a note that
+    /// is drawn off screen. Saves the frames and `frames.txt` for ffmpeg, see scripts/demo.sh.
+    private static func demo(_ files: [String], to folder: String) async {
+        let prefs = Preferences(domain: "glyph.demo")
+        prefs.sounds = false
+        prefs.keepHistory = false
+        if let engine = ProcessInfo.processInfo.environment["GLYPH_ENGINE"].flatMap(EngineChoice.init) { prefs.engine = engine }
+        let controller = DictationController(prefs: prefs, store: ModelStore())
+        do { try await controller.service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale) } catch {
+            print("cannot load \(prefs.engine): \(error.localizedDescription)")
+            exit(1)
+        }
+        await controller.service.warmUpPolisher()
+        let scene = DemoScene(controller: controller, prefs: prefs)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: DemoView.size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = NSHostingView(rootView: DemoView(scene: scene))
+        window.setFrameOrigin(CGPoint(x: -4000, y: -4000))
+        window.orderFrontRegardless()
+        func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+        await pause(0.5)
+
+        let camera = Task {
+            var list = "", last = Date()
+            for frame in 0... {
+                if Task.isCancelled { break }
+                let name = String(format: "%04d.png", frame)
+                capture(window.contentView!, "\(folder)/\(name)")
+                try? await Task.sleep(for: .milliseconds(50))
+                list += String(format: "file '%@'\nduration %.3f\n", name, Date().timeIntervalSince(last))
+                last = Date()
+            }
+            try? list.write(toFile: "\(folder)/frames.txt", atomically: true, encoding: .utf8)
+        }
+        for file in files {
+            guard let audio = try? readAudio(file) else { print("cannot read \(file)"); continue }
+            controller.simulatedAudio = audio
+            controller.deliverOverride = { scene.note += (scene.note.isEmpty ? "" : "\n") + $0; return .inserted }
+            await pause(0.8)
+            scene.keys = 2
+            await pause(0.5)
+            controller.start()
+            await pause(0.6)
+            scene.keys = 0
+            while controller.recorder.count < audio.count { await pause(0.02) }
+            scene.keys = 1
+            controller.finish()
+            while controller.phase.isBusy { await pause(0.01) }
+            print(scene.note)
+            await pause(0.4)
+            scene.keys = 0
+            await pause(1.4)
+        }
+        camera.cancel()
+        await camera.value
+        UserDefaults.standard.removePersistentDomain(forName: "glyph.demo")
     }
 
     static func readAudio(_ path: String) throws -> [Float] {
@@ -160,7 +208,29 @@ enum DevTools {
             capture(window.contentView!, "\(folder)/hud-\(name)-\(dark ? "dark" : "light").png")
             window.close()
         } }
+        await menuShots(to: folder, app: app)
         UserDefaults.standard.removePersistentDomain(forName: "glyph.shots")
+    }
+
+    /// Opens the menu bar menu for a moment, in front of everything.
+    private static func menuShots(to folder: String, app: AppState) async {
+        let delegate = AppDelegate(app: app)
+        app.dictation.stage(.idle, cancelled: "明天的 meeting 改到下午三点，你跟 design team 说一声。")
+        for dark in [false, true] {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let menu = NSMenu()
+            delegate.menuNeedsUpdate(menu)
+            let picture = Timer(timeInterval: 0.4, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    if let window = NSApp.windows.first(where: { $0.isVisible && $0.level == .popUpMenu }), let view = window.contentView {
+                        capture(view, "\(folder)/menu-\(dark ? "dark" : "light").png")
+                    } else { print("no menu window among \(NSApp.windows.map { "\(type(of: $0)) \($0.level.rawValue)" })") }
+                    menu.cancelTrackingWithoutAnimation()
+                }
+            }
+            RunLoop.main.add(picture, forMode: .common)
+            menu.popUp(positioning: nil, at: NSPoint(x: 300, y: 700), in: nil)
+        }
     }
 
     /// The window as the screen shows it. Our own windows need no permission. The function is
@@ -175,5 +245,45 @@ enum DevTools {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         write(rep.cgImage, path)
+    }
+}
+
+@MainActor @Observable
+private final class DemoScene {
+    let controller: DictationController, prefs: Preferences
+    var note = ""
+    /// How many times Control was just pressed.
+    var keys = 0
+    init(controller: DictationController, prefs: Preferences) { (self.controller, self.prefs) = (controller, prefs) }
+}
+
+private struct DemoView: View {
+    static let size = CGSize(width: 640, height: 280)
+    let scene: DemoScene
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color(red: 0.86, green: 0.87, blue: 0.88)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 7) { ForEach(0..<3, id: \.self) { _ in Circle().fill(Color.ink.opacity(0.14)).frame(width: 10, height: 10) } }
+                    .padding(12)
+                (Text(verbatim: scene.note) + Text(verbatim: "|").foregroundStyle(.blue)).font(.system(size: 17)).lineSpacing(9)
+                    .padding(.horizontal, 22).padding(.top, 6)
+                Spacer(minLength: 0)
+            }
+            .frame(width: 560, height: 142, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white))
+            .frame(maxHeight: .infinity, alignment: .top).padding(.top, 24)
+            HStack(spacing: 6) {
+                ForEach(0..<scene.keys, id: \.self) { _ in
+                    Text(verbatim: "control ⌃").font(.system(size: 12, weight: .medium)).padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white))
+                }
+            }
+            .padding(.bottom, 70)
+            HUDView(controller: scene.controller, prefs: scene.prefs)
+        }
+        .foregroundStyle(Color.ink)
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 }

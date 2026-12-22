@@ -5,7 +5,8 @@
 "完成设置…" = "Finish Setup…";
 "开始说话" = "Start Talking";
 "完成" = "Finish";
-"复制上一条：%@" = "Copy Last: %@";
+"复制上一条" = "Copy the Last Text";
+"找回刚才没输入的话" = "Recover Last Dictation";
 "设置…" = "Settings…";
 "退出 Glyph" = "Quit Glyph";
 "窗口" = "Window";
@@ -97,6 +98,9 @@
 "边说边显示文字" = "Show text while talking";
 "关掉后，说完文字才出现" = "When off, text appears once you finish";
 "中英文之间加空格" = "Space between Chinese and English";
+"输入习惯" = "Writing Style";
+"句末加句号" = "End with a Full Stop";
+"关掉后，最后的句号省去，问号和感叹号照留" = "When off, the last full stop is left out. Question and exclamation marks stay.";
 "用 React 写 component" = "用 React 写 component";
 "模型文件" = "Model files";
 "删除" = "Delete";

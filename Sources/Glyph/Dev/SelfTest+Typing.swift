@@ -66,7 +66,10 @@ extension SelfTest {
         how.createsNewApplicationInstance = true
         how.arguments = ["--target", folder]
         target = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: how)
-        guard target != nil, await wait(5, until: { inFront && !seen.isEmpty }) else { return check("test window opened", false) }
+        guard target != nil, await wait(5, until: { inFront && !seen.isEmpty }) else {
+            target?.terminate()
+            return check("test window opened", false)
+        }
         Task { while true { if phase.isBusy { requireFront() }; try? await Task.sleep(for: .milliseconds(20)) } }
 
         let control: CGKeyCode = 59, c: CGKeyCode = 8, escape: CGKeyCode = 53
@@ -100,8 +103,7 @@ extension SelfTest {
         await pause(0.15)
         check("that esc is not passed on", seen["escape"] as? Int == escapes)
         press(escape)
-        await pause(0.25)
-        check("esc works normally when idle", seen["escape"] as? Int == escapes + 1, "\(seen["escape"] ?? "-")")
+        await check("esc works normally when idle", within: 1.5, "\(seen["escape"] ?? "-")") { seen["escape"] as? Int == escapes + 1 }
         await reset()
 
         // Starting a dictation by accident on the way to a Ctrl shortcut.
@@ -179,6 +181,20 @@ extension SelfTest {
             }
             await pause(0.3)
         }
+
+        // Esc by mistake: the words still get to the cursor.
+        await focus("field")
+        let soFar = seen["field"] as? String ?? ""
+        await doubleTap(control, .maskControl)
+        await wait(6) { app.dictation.recorder.count >= audio.count }
+        press(escape)
+        check("esc by mistake", await wait(0.5) { phase == .idle && !bubble } && app.dictation.unfinished != nil)
+        app.dictation.recover()
+        await wait(8) { !phase.isBusy }
+        await wait(1) { (seen["field"] as? String ?? "") != soFar }
+        let words = app.prefs.history.first?.text ?? "-"
+        check("recovered text typed in", seen["field"] as? String == soFar + words, "\(seen["field"] ?? "-") instead of \(soFar + words)")
+        await pause(0.9)
 
         // Links, as used by Stream Deck and Shortcuts.
         await focus("field")

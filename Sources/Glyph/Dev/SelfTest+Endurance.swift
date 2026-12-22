@@ -63,6 +63,83 @@ extension SelfTest {
         check("can start again while that message shows", phase == .recording)
         dictation.cancel()
 
+        // Cancelled by mistake.
+        delivered = []
+        check("nothing said, nothing to recover", dictation.unfinished == nil || dictation.unfinished?.samples.isEmpty == false)
+        dictation.start()
+        await wait(8) { dictation.recorder.count >= audio.count }
+        await wait(3) { !dictation.liveText.isEmpty }
+        dictation.cancel()
+        check("a cancelled dictation is kept", phase == .idle && dictation.unfinished?.samples.count ?? 0 >= audio.count && delivered.isEmpty)
+        dictation.start()
+        await pause(0.05)
+        dictation.cancel()
+        check("one without a word does not replace it", dictation.unfinished?.samples.count ?? 0 >= audio.count)
+        let full = dictation.simulatedAudio
+        dictation.simulatedAudio = Array(audio.prefix(16_000 * 8 / 10))
+        dictation.start()
+        await wait(3) { !dictation.liveText.isEmpty }
+        dictation.cancel()
+        check("nor does a short one", dictation.unfinished?.samples.count ?? 0 >= audio.count, dictation.liveText)
+        dictation.simulatedAudio = full
+        check("four English words weigh little", DictationController.Unfinished(samples: [], parts: [], text: "Hey Tom, can you send").weight == 5)
+        dictation.recover()
+        dictation.cancel()
+        check("cancelling the recovery keeps it", phase == .idle && dictation.unfinished?.samples.count ?? 0 >= audio.count)
+        await pause(0.3)
+        dictation.recover()
+        check("Esc reaches the recovery", dictation.isRecovering)
+        check("recovering starts at once", phase == .recognizing && !dictation.liveText.isEmpty, "\(phase)")
+        await wait(8) { !phase.isBusy }
+        check("recovered in full", delivered == [expected] && prefs.history.first?.text == expected, "\(delivered)")
+        // Too late: the text is being put into the app.
+        dictation.deliverOverride = { delivered.append($0); dictation.cancel(); return .inserted }
+        dictation.start()
+        await wait(8) { dictation.recorder.count >= audio.count }
+        dictation.finish()
+        await wait(8) { !phase.isBusy }
+        check("cancelling while it is put into the app keeps nothing half", delivered.last == expected && dictation.unfinished == nil)
+        dictation.deliverOverride = { delivered.append($0); return .inserted }
+        dictation.recover()
+        check("only once", phase == .idle && dictation.unfinished == nil && dictation.recorder.count == 0)
+        // A fan is running.
+        dictation.simulatedAudio = (0..<48_000).map { _ in Float.random(in: -0.01...0.01) }
+        dictation.start()
+        await wait(8) { dictation.recorder.count >= 48_000 }
+        await pause(1)
+        dictation.cancel()
+        check("noise is not kept", dictation.unfinished == nil && dictation.liveText.isEmpty, dictation.liveText)
+        dictation.simulatedAudio = full
+        check("not recovering any more", !dictation.isRecovering)
+        // In the middle of a long one, of which the beginning is recognized already.
+        delivered = []
+        let silence = [Float](repeating: 0, count: 16_000), short = dictation.simulatedAudio
+        dictation.simulatedAudio = Array((0..<8).map { _ in audio + silence }.joined())
+        dictation.start()
+        await wait(30) { dictation.recorder.count >= audio.count * 7 }
+        dictation.cancel()
+        let left = Double(dictation.unfinished?.samples.count ?? 0) / 16_000
+        note(String(format: "     cancelled after %.0fs, %.0fs still to recognize, %d parts done", Double(audio.count * 7) / 16_000, left, dictation.unfinished?.parts.count ?? 0))
+        dictation.recover()
+        await wait(20) { !phase.isBusy }
+        let times = delivered.first?.components(separatedBy: "开会").count ?? 0
+        check("a long one comes back from the start", delivered.count == 1 && times >= 5, "\(delivered)")
+        dictation.simulatedAudio = short
+        dictation.unfinishedLimit = 0.5
+        dictation.start()
+        await wait(8) { !dictation.liveText.isEmpty }
+        dictation.cancel()
+        let kept = dictation.unfinished != nil
+        check("forgotten after a while", await wait(2) { dictation.unfinished == nil } && kept)
+        dictation.unfinishedLimit = 300
+
+        delivered = []
+        prefs.finalStop = false
+        _ = await whole()
+        check("no full stop at the end", expected.hasSuffix("。") && delivered == [String(expected.dropLast())] && prefs.history.first?.raw == nil, "\(delivered)")
+        prefs.finalStop = true
+
+        delivered = []
         dictation.maxDuration = 1.8
         dictation.start()
         await wait(5) { phase != .recording }

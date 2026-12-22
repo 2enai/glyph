@@ -89,6 +89,8 @@ final class Preferences {
     var polish: Bool { didSet { save(polish, "polish") } }
     var livePreview: Bool { didSet { save(livePreview, "livePreview") } }
     var spacing: Bool { didSet { save(spacing, "spacing") } }
+    /// Whether the text ends with its full stop.
+    var finalStop: Bool { didSet { save(finalStop, "finalStop") } }
     var sounds: Bool { didSet { save(sounds, "sounds") } }
     var keepHistory: Bool { didSet { save(keepHistory, "keepHistory"); if !keepHistory { history = [] } } }
     var microphoneUID: String? { didSet { save(microphoneUID, "microphoneUID") } }
@@ -119,6 +121,7 @@ final class Preferences {
         polish = load("polish", true)
         livePreview = load("livePreview", true)
         spacing = load("spacing", true)
+        finalStop = load("finalStop", true)
         sounds = load("sounds", true)
         keepHistory = load("keepHistory", true)
         microphoneUID = load("microphoneUID", nil)

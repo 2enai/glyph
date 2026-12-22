@@ -46,11 +46,27 @@ case "polish":
     let polisher = try await TextPolisher.load(from: URL(fileURLWithPath: args[2]))
     _ = try polisher.polish("你好")
     for line in try String(contentsOfFile: args[3], encoding: .utf8).split(separator: "\n").map(String.init) {
-        var out: String?
-        let dt = try clock.measure { out = try polisher.polish(line) }
-        let ok = PolishGuard.accepts(raw: line, polished: out ?? "")
-        let final = TextNormalizer.normalize(PolishGate.needsPolish(line) && ok ? out! : line)
-        print("\(PolishGate.needsPolish(line) ? "LLM " : "skip") \(ok ? "accept" : "REJECT") \(dt)\n   raw   \(line)\n   llm   \(out ?? "-")\n   final \(final)")
+        var answers: [String] = []
+        var final = ""
+        let dt = clock.measure {
+            final = TextNormalizer.normalize(TextNormalizer.stripFillers(PolishGate.tidy(line) { step, body in
+                let answer = try? polisher.polish(body, as: step == .correct ? TextPolisher.correct : TextPolisher.tidy)
+                answers.append("\(step) \(PolishGuard.accepts(raw: body, polished: answer ?? "") ? "accept" : "REJECT") \(answer ?? "-")")
+                return answer
+            }))
+        }
+        print("\(dt)\n   raw   \(line)\n   llm   \(answers.isEmpty ? "skipped" : answers.joined(separator: " | "))\n   final \(final)")
+    }
+case "ask":
+    // glyph-eval ask <model dir> <prompt.json> <lines.txt>: tries another prompt.
+    let polisher = try await TextPolisher.load(from: URL(fileURLWithPath: args[2]))
+    let prompt = try JSONDecoder().decode(TextPolisher.Prompt.self, from: Data(contentsOf: URL(fileURLWithPath: args[3])))
+    _ = try polisher.polish("你好", as: prompt)
+    for line in try String(contentsOfFile: args[4], encoding: .utf8).split(separator: "\n").map(String.init) {
+        var answer = ""
+        let dt = try clock.measure { answer = try polisher.polish(line, as: prompt) ?? "-" }
+        let isFine = PolishGuard.accepts(raw: line, polished: answer)
+        print("\(dt)\n   raw   \(line)\n   llm   \(isFine ? "accept" : "REJECT") \(answer)\n   final \(isFine ? answer : line)")
     }
 default: print("usage: glyph-eval asr|polish …")
 }

@@ -16,8 +16,24 @@ public enum TextNormalizer {
         var s = replace(text, "呃+[，,、。… ]*") { _ in "" }
         s = replace(s, "(^|[，。！？,.!?] ?)额+[，,、…]+ *") { $0[1] }
         s = replace(s, "(^|[，。！？] ?)[嗯唔]+[，,、… ]*(?=[^，。！？,.!?]{6,})") { $0[1] }
-        s = replace(s, #"(?i)(^|[ ,.?!])(?:um+|uh+|uhm+|erm+)\b[,.]? *"#) { $0[1] }
+        // "Um, the call" begins with a capital, and so does "The call".
+        s = replace(s, #"(?i)(^|[ ,.?!])((?:(?:um+|uh+|uhm+|erm+)\b[,.]? *)+)(\p{L}?)"#) { $0[1] + ($0[2].first!.isUppercase ? $0[3].uppercased() : $0[3]) }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Chinese characters, and English words.
+    public static func wordCount(_ text: String) -> Int { SpokenToken.scan(text).count }
+
+    /// For people who end a message without a full stop. Question marks, 。。。 and "etc." stay.
+    public static func withoutFinalStop(_ text: String) -> String {
+        guard let last = text.last, "。.．".contains(last) else { return text }
+        let rest = text.dropLast()
+        guard let before = rest.last, !"。.．…".contains(before) else { return text }
+        let word = rest.split(whereSeparator: \.isWhitespace).last ?? ""
+        // a.m. and U.S.
+        let initials = word.split(separator: ".", omittingEmptySubsequences: false)
+        if last == ".", initials.count > 1 && initials.allSatisfy({ $0.count == 1 && $0.first!.isLetter }) || ["etc", "inc", "ltd", "jr"].contains(word.lowercased()) { return text }
+        return String(rest)
     }
 
     // MARK: Spacing between Chinese and Latin text
@@ -92,7 +108,8 @@ public enum TextNormalizer {
             // 两百五 means 250, 两百零五 means 205.
             if let c = current { value += lastScale == 10 || sawZero || lastScale == 10_000 ? c : c * lastScale / 10 }
         } else {
-            guard let v = Int(whole.compactMap { digits[$0].map(String.init) }.joined()) else { return nil }
+            // 七八秒 is seven or eight.
+            guard whole.count != 2, let v = Int(whole.compactMap { digits[$0].map(String.init) }.joined()) else { return nil }
             value = v
         }
         guard !fraction.isEmpty else { return String(value) }
@@ -144,6 +161,93 @@ public enum PolishGate {
         }
         if !current.isEmpty { out.append(current) }
         return out
+    }
+
+    private static let questions = try! NSRegularExpression(pattern:
+        #"[吗么呢谁哪几]|怎|多少|(.)不\1|是否|(?i:^\s*(?:is|are|am|was|were|do|does|did|can|could|will|would|should|shall|have|has|who|what|when|where|which|why|how)\b)"#)
+    private static func hit(_ regex: NSRegularExpression, _ text: String) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+    }
+
+    /// The recognizer likes to end a sentence right before a correction: 周五开会啊？不对，是周一.
+    /// On its own the second half means nothing, so the model gets both halves as one sentence.
+    /// After a real question it is an answer, and both stay.
+    static func takesBack(_ sentence: String, previous: String) -> Bool {
+        guard let end = previous.last(where: { !$0.isWhitespace }) else { return false }
+        let before = SpokenToken.scan(previous), all = before + SpokenToken.scan(sentence)
+        guard let found = SpokenCorrection.find(in: all).first(where: { $0.marker.lowerBound <= before.count && before.count < $0.marker.upperBound })
+        else { return false }
+        guard "？?".contains(end) else { return true }
+        // 不对 and 不是 also answer a question. No wait and 说错了 do not.
+        let said = all[found.marker].map(\.text).joined()
+        let isAnswer = ["不对", "不是", "nono"].contains(said)
+        return said != "不是" && (!hit(questions, previous) || !isAnswer && !found.isLoose)
+    }
+
+    /// A sentence, together with the corrections that follow it.
+    public struct Passage: Equatable {
+        /// The text as recognized.
+        public var spoken: String
+        /// The same as one sentence, for the model.
+        public var body: String
+        public var needsPolish: Bool
+        /// The speaker seems to take something back.
+        public var hasCorrection = false
+    }
+
+    /// What the model is asked to do. A small model does one thing at a time far better than both.
+    public enum Step: CaseIterable, Sendable { case correct, tidy }
+
+    public static func passages(_ text: String) -> [Passage] {
+        var out: [Passage] = []
+        for sentence in sentences(text) {
+            let body = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let last = out.last, takesBack(sentence, previous: last.spoken) {
+                let start = String(last.body.reversed().drop { "。！？!?. ".contains($0) }.reversed())
+                let comma = start.last?.isASCII == true ? ", " : "，"
+                out[out.count - 1] = Passage(spoken: last.spoken + sentence, body: start + comma + body, needsPolish: true)
+            } else {
+                out.append(Passage(spoken: sentence, body: body, needsPolish: needsPolish(body)))
+            }
+        }
+        return out.map { passage in
+            var passage = passage
+            passage.hasCorrection = !SpokenCorrection.find(in: SpokenToken.scan(passage.body)).isEmpty
+            passage.needsPolish = passage.needsPolish || passage.hasCorrection
+            return passage
+        }
+    }
+
+    /// Runs the passages that need it through `model`. Where it changed too much, the text
+    /// stays as spoken.
+    public static func tidy(_ text: String, with model: (Step, String) -> String?) -> String {
+        passages(text).map { passage in
+            let spoken = passage.spoken, isJoined = sentences(spoken).count > 1
+            func ask(_ step: Step, _ body: String) -> (text: String, isCorrected: Bool)? {
+                guard let answer = model(step, body), answer != body else { return nil }
+                let verdict = PolishGuard.judge(raw: body, polished: answer)
+                return verdict == .refused ? nil : (answer, verdict == .corrected)
+            }
+            var best: String?
+            if passage.hasCorrection, let answer = ask(.correct, passage.body), answer.isCorrected || !isJoined {
+                best = needsPolish(answer.text) ? ask(.tidy, answer.text)?.text ?? answer.text : answer.text
+            } else if passage.needsPolish, let answer = ask(.tidy, passage.body), answer.isCorrected || !isJoined {
+                best = answer.text
+            } else if isJoined {
+                // Nothing was taken back after all, so they are sentences of their own.
+                return sentences(spoken).map { sentence in
+                    let body = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return needsPolish(body) ? ask(.tidy, body).map { replacing(sentence, with: $0.text) } ?? sentence : sentence
+                }.joined()
+            }
+            return best.map { replacing(spoken, with: $0) } ?? spoken
+        }.joined()
+    }
+
+    /// Keeps the space or line break that separated it from its neighbours.
+    private static func replacing(_ spoken: String, with text: String) -> String {
+        let lead = spoken.prefix { $0.isWhitespace }, trail = spoken.reversed().prefix { $0.isWhitespace }
+        return lead + text + String(trail.reversed())
     }
 
     public static func needsPolish(_ text: String) -> Bool {

@@ -11,7 +11,9 @@ WORK=$(mktemp -d)
 WAS_RUNNING=$(pgrep -f "^/Applications/Glyph.app/Contents/MacOS/Glyph$" || true)
 
 finish() {
-    rm -rf "$WORK"
+    pkill -f -- "--target $WORK" 2>/dev/null
+    # Apps that are still quitting write to their profile.
+    rm -rf "$WORK" 2>/dev/null || { sleep 2; rm -rf "$WORK"; }
     if [[ -n $WAS_RUNNING ]] && ! pgrep -f "^/Applications/Glyph.app/Contents/MacOS/Glyph$" >/dev/null; then
         open -g /Applications/Glyph.app
     fi

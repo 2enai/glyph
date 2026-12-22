@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/icon.png" width="128" alt="An ink ring"></p>
+<p align="center"><img src="docs/icon.png" width="128" alt="An ink ring above a valley in fog"></p>
 
 # Glyph
 
@@ -8,7 +8,7 @@
 
 Press Control twice, talk, press it once more. The text appears where your cursor is. Glyph is built for people who mix Chinese and English in one sentence, and it also handles the other languages Qwen3-ASR knows.
 
-<p align="center"><img src="docs/window.png" width="560" alt="The floating window showing a sentence that mixes Chinese and English"></p>
+<p align="center"><img src="docs/demo.gif" width="640" alt="Pressing Control twice, talking, and pressing it once more: a sentence that mixes Chinese and English appears in a text field, then one in which Friday was corrected to Monday"></p>
 <p align="center"><img src="docs/settings.png" width="640" alt="The settings window: an ink ring that starts a dictation, on a foggy background"></p>
 
 - **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Only model downloads use the network.
@@ -45,6 +45,8 @@ Glyph is signed with the Apple Development certificate in your keychain. Without
 | finish | press Control once |
 | push to talk | hold the second press, let go to finish |
 | cancel | press esc |
+| undo a cancel | click your words next to ↩ in the menu bar menu, within five minutes |
+| copy the last text again | click it in the menu bar menu |
 
 Where the text goes:
 
@@ -57,6 +59,8 @@ One recording can last up to ten minutes.
 **Vocabulary.** Add names and technical terms that often go wrong. A few dozen are enough.
 
 **Corrections.** When a word still comes out wrong, click **Correct** next to the sentence in **History** and fix it. If it was a misheard word, Glyph offers to remember it and writes it your way from then on.
+
+**Writing style.** Under **Recognition** you can leave out the full stop at the end, for example for chat, and the space between Chinese and English.
 
 **Devices.** On the **Devices** page click **Connect a Button**, then press the button on your pedal, macro pad, presenter or gamepad. Glyph does not swallow the key the device sends, so if it types a character, first remap it to F13–F19.
 
@@ -78,7 +82,7 @@ On an M1 Pro, 6 to 8 seconds of speech take 0.4 to 1.5 seconds after you stop. W
 
 ## Privacy
 
-- Audio stays in memory and is dropped as soon as it is recognized.
+- Audio stays in memory and is dropped as soon as it is recognized. After a cancel it is kept for five minutes, so that you can recover it.
 - Nothing you say leaves the Mac. Glyph only goes online to download models, each checked against a pinned SHA-256. Language files for Apple's recognizer are downloaded by macOS.
 - The shortcut listener looks at the trigger key, esc, and whether any other key was pressed. It does not record which one.
 - The last 100 texts are kept on this Mac. You can turn that off under **General**.

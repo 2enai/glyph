@@ -13,7 +13,7 @@ import Testing
         ("等一千零二十四毫秒", "等 1024 毫秒"),
         ("两百五十六GB内存", "256 GB内存".replacingOccurrences(of: "256 GB内存", with: "256GB 内存")),
         ("我有一个想法，下午三点见", "我有一个想法，下午三点见"),
-        ("稍等一秒", "稍等一秒"),
+        ("稍等一秒", "稍等一秒"), ("大概要七八秒", "大概要七八秒"), ("差不多五六公里", "差不多五六公里"), ("等三五分钟", "等三五分钟"), ("涨了百分之七八", "涨了百分之七八"), ("三十五秒", "35 秒"),
         ("差一点五个人", "差一点五个人"),
         ("用React写个component", "用 React 写个 component"),
         ("Please review my PR.", "Please review my PR."),
@@ -28,7 +28,8 @@ import Testing
         ("我觉得呃，可以", "我觉得可以"),
         ("额，额度不够了", "额度不够了"),
         ("额外的费用", "额外的费用"),
-        ("um so I think uh we should go", "so I think we should go"),
+        ("um so I think uh we should go", "so I think we should go"), ("Hi Anna. Um, the call is on Monday.", "Hi Anna. The call is on Monday."),
+        ("Um, uh, book a table.", "Book a table."), ("Um", ""), ("I like, um, tea.", "I like, tea."),
         ("The umbrella is in the summer house", "The umbrella is in the summer house"),
     ]) func stripsFillers(input: String, expected: String) {
         #expect(TextNormalizer.stripFillers(input) == expected)
@@ -57,6 +58,42 @@ import Testing
         ("我周五，不对，我周六才回北京。", "我周六才回北京。"),
         ("然后就是我们那个后端那边就是还没有把那个接口给到我们", "然后我们后端那边还没有把那个接口给到我们。"),
         ("Ask Tom, no wait, ask Lisa to review it.", "Ask Lisa to review it."),
+        ("会议改到三点半，不对，四点半。", "会议改到 4:30。"),
+        ("我们周五开会，不对，是周一。", "我们周一开会。"),
+        ("我们周五开会，不对，还是周一吧。", "我们周一开会吧。"),
+        ("我们周五开会，说错了，是周一。", "我们周一开会。"),
+        ("Let's meet on Friday, no wait, make it Monday.", "Let's meet on Monday."),
+        ("云成本是一万五千，不对，一万八千。", "云成本是 1.8 万。"),
+        ("我昨天去了北京，说错了，是上海。", "我昨天去了上海。"),
+        ("合同我已经发给法务了，不对，我发给财务了。", "合同我已经发给财务了。"),
+        ("晚上七点在楼下集合，不对，我们六点半集合。", "我们晚上 6:30 在楼下集合。"),
+        ("周五，不对，周六，不对，周日去爬山。", "周日去爬山。"),
+        ("我们试做一次。", "我们试作一次。"),
+        ("电量从百分之百掉到百分之二十。", "电量从 100% 掉到 20%。"),
+        ("明天三点二十五分开会", "明天 3:25 开会。"),
+        ("明天三点二十五分开会", "明天 3 点 25 分开会。"),
+        ("八点钟出发", "8 点出发。"),
+        ("下午三点开会", "下午 3:00 开会。"),
+        ("三点一刻见", "3:15 见。"),
+        ("三到五天能搞定", "3-5 天能搞定。"), ("过三五天再说", "过 3-5 天再说。"), ("下午三四点到", "下午 3-4 点到。"),
+        ("大概三四个人来", "大概 3-4 个人来。"),
+        ("涨幅在百分之五到百分之十之间", "涨幅在 5%-10% 之间。"),
+        ("in twenty twenty six we doubled revenue", "In 2026 we doubled revenue."),
+        ("thirty percent of users churned", "30% of users churned."),
+        ("we raised two point five million dollars", "We raised 2.5 million dollars."),
+        ("we raised 2.5 million dollars", "We raised 2.5 million dollars."),
+        ("between one hundred and five hundred people", "Between 100 and 500 people."),
+        ("my order is four four seven one", "My order is 4471."),
+        ("验证码是零四二三", "验证码是 0423。"),
+        ("我我我觉得可以", "我觉得可以。"), ("我那个，我下周二出差。", "我下周二出差。"), ("别，别点辣的。", "别点辣的。"),
+        ("I don't think we should, um, we should ship the the app.", "I don't think we should ship the app."),
+        ("把 staging 的 database，sorry，production 的 database 先 backup 一下。", "把 production 的 database 先 backup 一下。"),
+        ("我们周二三点开会。", "我们周二 3:00 开会。"),
+        ("Um, twelve thousand five hundred users, no wait, thirteen thousand.", "13,000 users."),
+        ("Set it to one point five, sorry, two point five.", "Set it to 2.5."),
+        ("我们下周三发布新版本，不对，下周四。", "我们下周四发布新版本。"),
+        ("先跑测试，再改代码，不对，先改代码，再跑测试。", "先改代码，再跑测试。"),
+        ("我觉得这个方案不错，不对，应该说还可以，但是要再改改。", "我觉得这个方案还可以，但是要再改改。"),
     ]) func acceptsTidying(raw: String, polished: String) {
         #expect(PolishGuard.accepts(raw: raw, polished: polished))
     }
@@ -76,10 +113,113 @@ import Testing
         ("不是我不想去，是真的没有时间。", "不是，我不想去，是真的没有时间。"),
         ("这个用 Redis，啊不，用 Postgres 来存吧。", "这个用 Redis，用 Postgres 来存吧。"),
         ("我不想去", "我想去。"),
+        // small words that carry the meaning
+        ("嗯，你们明天下午有没有空？", "你们明天下午没有空？"), ("你明天在不在公司？", "你明天不在公司？"), ("嗯，不用，我来改。", "不用我来改。"),
+        ("没有，问题已经解决了", "没有问题，已经解决了。"), ("嗯，这个项目三个月交付。", "这个项目 3 月交付。"), ("嗯，我再找一个设计师。", "我在找一个设计师。"),
+        ("呃，我给客户发邮件，你等我。", "我给客户发了邮件，你等我。"), ("我不同意", "我不都同意。"), ("嗯，过三五天再说吧。", "过 35 天再说吧。"),
+        ("下午三四点到", "下午 34 点到。"), ("呃，你把钱转给他了？", "你把钱转给他了。"), ("呃，我发给他，他发给你。", "我发给他，发给你。"),
+        ("嗯，这个给张伟，那个给李娜。", "给张伟，给李娜。"), ("嗯，周五 OK，周六不行。", "周五，周六不行。"), ("Don't work so hard", "Don't work hard."),
+        ("嗯，我们选方案 A，不选方案 B。", "我们选方案，不选方案 B。"),
+        // words lost next to a correction
+        ("我上个月，不对，上上个月就提过了。", "我上个月就提过了。"), ("Add two cups of sugar, I mean flour, to the bowl.", "Add flour to the bowl."), ("你告诉李娜，李娜告诉王磊。", "你告诉李娜，告诉王磊。"),
+        ("我们周五不开会，不对，下周一。", "我们下周一开会。"),
+        ("我们周五去，不对，周六下午三点去机场不用带电脑。", "我们周六下午三点去机场。"),
+        ("Let's meet on Monday, no wait, Tuesday at ten in the small meeting room without the lawyers.", "Let's meet on Tuesday at 10 in the small meeting room."),
+        // the wrong half of a correction
+        ("我们周五开会啊，不对，是周一开会。", "我们周五开会。"),
+        ("我们周五开会，不对，周一开会，你通知一下 QA。", "我们周五开会，你通知一下 QA。"),
+        ("Ask Tom, no wait, ask Lisa to review it.", "Ask Tom to review it."),
+        ("会议改到下午三点，不对，下午四点。", "会议改到下午 3 点。"),
+        ("我们下周三发布新版本，不对，下周四。", "我们下周三发布新版本。"),
+        ("预算是五万，不不不，八万，八万块钱。", "预算是 5 万块钱。"),
+        ("会议改到三点半，不对，四点半。", "会议改到 3:30。"),
+        ("云成本是一万五千，不对，一万八千。", "云成本是一万五千。"),
+        ("云成本是八千，不对，一万五千。", "云成本是 8000。"),
+        ("小王昨天被老板骂了一顿", "小王昨天把老板骂了一顿。"),
+        ("我跟老板说了这件事", "我被老板说了这件事。"),
+        ("给我发个邮件", "我发个邮件。"),
+        ("老板说可以报销", "老板可以报销。"),
+        ("他们不都同意这个方案", "他们不同意这个方案。"),
+        ("他不是想辞职，是想休假", "他不想辞职，是想休假。"),
+        ("我没说不行", "我没不行。"),
+        ("我去过日本", "我去了日本。"),
+        ("把这个版本回滚", "把那个版本回滚。"),
+        ("不，是他的错", "不是他的错。"),
+        ("不，用旧的方案", "不用旧的方案。"),
+        ("没，有人在用会议室", "没有人在用会议室。"),
+        ("不是，我不想去", "不是我不想去。"),
+        ("大概三四个人来", "大概 34 个人来。"),
+        ("还要两三天", "还要 23 天。"),
+        ("我想买这套房子", "我想卖这套房子。"),
+        ("你要哪个版本", "你要那个版本。"),
+        ("张伟发给李娜，抄送王磊", "张伟发给李娜，抄送王雷。"),
+        ("我们能不能不加班", "我们能不加班。"),
+        ("你是不是不想去", "你是不想去。"),
+        ("你知道他去哪了吗", "他去哪了吗？"),
+        ("先别删那个", "先别删。"),
+        ("你说得对", "你说得。"),
+        ("对我们来说很重要", "我们来说很重要。"),
+        ("he doesn't feel well today", "He doesn't feel today."),
+        ("it looks like the server is down", "It looks the server is down."),
+        ("do you know if Sarah is coming", "Do if Sarah is coming."),
+        ("Call Tom about the contract and book a room, sorry, call Lisa", "Call Lisa."),
+        ("验证码是零四二三", "验证码是 423。"),
+        ("帮我查一下拼多多的数据", "帮我查一下拼多的数据。"),
+        ("现在是-5度", "现在是 5 度。"),
+        ("余额还有$50", "余额还有 ¥50。"),
+        ("我不去上海，我是说，我去北京。", "我不去北京。"),
+        ("I don't want tea, actually I want coffee", "I don't want coffee."),
+        ("between one hundred and five hundred people", "105 hundred people."),
+        ("我明天不去公司，不对，我去公司", "我明天不去公司。"),
+        ("我们周二三点开会。", "我们周二 2 点开会。"), ("这个要六两。", "这个要 62。"),
+        ("The limit is fifty.", "The limit is 15."),
+        ("The limit is five, sorry, fifty.", "The limit is 5."),
+        ("云成本是十五万，不对，一点五万。", "云成本是 15 万。"),
+        ("我们去北京，不对，去京都。", "我们去北京。"),
+        ("你发给张伟，不对，发给伟明。", "你发给张伟。"),
+        ("合同我已经发给法务了。不对，我发给财务了，法务那边明天再发。", "合同我已经发给财务了，不对，我发给法务了，法务那边明天再发。"),
+        ("模型用 GPT，I mean 用 Claude。", "模型用 GPT，用 Claude。"), ("是这个链接不是那个链接", "这个链接不是那个链接。"),
+        // both halves were meant
+        ("我三点到，他四点到，不对，我五点到。", "我五点到。"), ("小明来了，不对，小红也来了。", "小红也来了。"),
+        ("Room A is booked, sorry, Room B is booked too.", "Room B is booked too."),
+        ("I'm free on Friday, Sorry, on Monday I'm busy.", "I'm free on Monday, I'm busy on Friday."),
+        ("We ship in three weeks, Wait, four weeks?", "We ship in four weeks."),
+        ("他说周五开会，不对，他记错了。", "他记错了。"),
+        ("我不去，不是，你听我说。", "你听我说。"),
+        ("I can't make it. Sorry, not today.", "Not today."),
+        // one word changes everything
+        ("我想去北京。", "我不想去北京。"), ("我想去北京。", "我想去南京。"),
+        ("周五下午三点开会。", "周三下午五点开会。"),
+        ("星期三星期四都可以。", "星期四都可以。"),
+        ("今天日活涨了百分之八。", "今天日活涨了 80%。"), ("今天日活涨了百分之八。", "今天日活涨了 8。"),
+        ("把 timeout 改成 30 秒，不对，60 秒。", "把 timeout 改成 30 秒。"),
         ("把 timeout 改成六十秒", "把 timeout 改成 90 秒。"),
         ("你好", ""),
     ]) func rejectsRewriting(raw: String, polished: String) {
         #expect(!PolishGuard.accepts(raw: raw, polished: polished))
+    }
+}
+
+@Suite struct FinalStopTests {
+    @Test(arguments: [
+        ("明天下午三点开会。", "明天下午三点开会"), ("好的。我明天到。", "好的。我明天到"), ("See you at 3.", "See you at 3"), ("It is v3.5.", "It is v3.5"), ("See README.md.", "See README.md"), ("I said no.", "I said no"),
+    ]) func leavesOutTheLast(text: String, expected: String) { #expect(TextNormalizer.withoutFinalStop(text) == expected) }
+    @Test(arguments: ["真的吗？", "太好了！", "让我想想……", "嗯。。。", "Wait...", "Pens, paper, etc.", "At 9 a.m.", "Made in the U.S.", "他说“好的。”", "。", ""])
+    func leavesTheRest(text: String) { #expect(TextNormalizer.withoutFinalStop(text) == text) }
+}
+
+@Suite struct SpokenNumberTests {
+    @Test(arguments: [
+        ("一万五千", "15000"), ("1.5万", "15000"), ("一点五万", "15000"), ("15000", "15000"), ("三万五", "35000"), ("两百五", "250"),
+        ("两百零五", "205"), ("十五", "15"), ("一亿五千万", "150000000"), ("二零二六", "2026"), ("5千", "5000"), ("零", "0"),
+        ("三点半", "3:30"), ("3:30", "3:30"), ("三点五", "3:5"), ("3.5", "3:5"), ("四点零五", "4:05"), ("十点十五", "10:15"), ("三点", "3"), ("2.1.3", "2:1:3"),
+    ]) func value(text: String, expected: String) { #expect(SpokenNumber.value(text) == expected) }
+    @Test(arguments: ["万", "点", "三五十", "", "半"]) func notANumber(text: String) { #expect(SpokenNumber.value(text) == nil) }
+    @Test func hugeNumbersDoNotCrash() {
+        for text in [String(repeating: "9", count: 60), String(repeating: "九亿", count: 40), String(repeating: "9", count: 300) + "万", "九点" + String(repeating: "九", count: 400) + "亿"] {
+            _ = SpokenNumber.value(text)
+            #expect(PolishGuard.accepts(raw: text, polished: text))
+        }
     }
 }
 
@@ -94,6 +234,67 @@ import Testing
     }
     @Test(arguments: ["帮我写一封邮件给客户，说我们下周三会 release 新版本。", "法国的首都是哪里？", "Please review my PR.", "妈妈说谢谢你", "不是我不想去，是真的没有时间。", "我觉得这个颜色不对，应该是蓝色的。"])
     func cleanSpeechSkipsTheModel(text: String) { #expect(!PolishGate.needsPolish(text)) }
+    /// The recognizer often ends a sentence right before a correction.
+    @Test(arguments: [
+        ("我昨天去了北京。说错了，是上海。", "我昨天去了北京，说错了，是上海。"),
+        ("我觉得这个方案不错！不对，应该说还可以。", "我觉得这个方案不错，不对，应该说还可以。"),
+        ("The invoice goes to Hannah in Berlin. Sorry, to Oliver.", "The invoice goes to Hannah in Berlin, Sorry, to Oliver."),
+    ]) func correctionJoinsItsSentence(text: String, body: String) {
+        #expect(PolishGate.passages(text) == [.init(spoken: text, body: body, needsPolish: true, hasCorrection: true)])
+    }
+    /// What the model makes of a correction gets through.
+    @Test(arguments: [
+        ("我们定在周五开会啊？不对，是下周一开会。", "我们定在下周一开会。"),
+        ("我们定在周五上线！啊，不对，是周一上线。", "我们定在周一上线。"),
+        ("帮我订两张票。不是，三张票。", "帮我订三张票。"),
+        ("用 Redis。不对，用 Postgres。", "用 Postgres。"),
+        ("两点十分开会，不对，三点。", "三点开会。"), ("我三点一刻到，不对，四点。", "我四点到。"), ("我八点起床，不对，七点十分。", "我七点十分起床。"),
+        ("It's in room one oh four. Actually no, one fourteen, upstairs.", "It's in room one fourteen, upstairs."),
+        ("奖金池一共八千，不是不是，八万，每个人四千。", "奖金池一共八万，每个人四千。"), ("延迟从 200 降到了 80，不对，降到了 120。", "延迟从 200 降到了 120。"),
+        ("录音大概有一点五个 G，不对，十五个 G，很久。", "录音大概有十五个 G，很久。"), ("买了三斤，不对，五斤。", "买了五斤。"), ("十月五号开会，不对，六号。", "十月六号开会。"), ("我们周五三个人去，不对，四个人。", "我们周五四个人去。"),
+        ("融资三百万，不对，五百万。", "融资五百万。"), ("The show is at 7:30, no wait, 8:15.", "The show is at 8:15."),
+        ("前端用 Vue，不对，React，你看着办。", "前端用 React，你看着办。"),
+        ("合同我已经发给法务了。不对，我发给财务了，法务明天再发。", "合同我已经发给财务了，法务明天再发。"),
+        ("面试安排在三楼的会议室。不对，五楼。你下去接一下。", "面试安排在五楼的会议室。你下去接一下。"),
+        ("我们周三下午碰一下，不对，周四下午，你叫上 Tom。", "我们周四下午碰一下，你叫上 Tom。"),
+        ("预算是十五万，不对，一点五万。", "预算是一点五万。"),
+        ("有效期是三十分钟。啊不，三十天。", "有效期是三十天。"),
+        ("日活涨了百分之八，说错了，是跌了百分之八。", "日活跌了百分之八。"),
+        ("我们周五开会，不对，还是周一吧。", "我们周一开会。"),
+        ("Let's meet on Friday. No wait, on Monday.", "Let's meet on Monday."),
+        ("Can you move it to Thursday? No wait, Wednesday, I'm out.", "Can you move it to Wednesday, I'm out."),
+        ("The limit is five. Sorry, fifty.", "The limit is fifty."),
+        ("Okay so the limit is five. Actually no, it's three, and then we stop.", "Okay so the limit is three, and then we stop."),
+        ("She joins the platform team, or rather the infrastructure team, in May.", "She joins the infrastructure team, in May."),
+    ]) func correctionsGetThrough(text: String, expected: String) {
+        #expect(PolishGate.passages(text)[0].hasCorrection)
+        #expect(PolishGate.tidy(text) { step, _ in step == .correct ? String(PolishGate.sentences(expected)[0]) : nil }.hasPrefix(PolishGate.sentences(expected)[0]))
+    }
+    @Test(arguments: [
+        "他说的对吗？不对，他错了。", "这个是你的吗？不是，是他的。", "是不是周五？不对，他说周一。", "这是周五？不是，是周一。",
+        "Is it on Friday? No wait, let me check.", "I can't come on Friday. Sorry, I'm busy.", "这个颜色不对。应该是蓝色的。", "我不去。不是我不想去。",
+    ]) func anAnswerStaysOnItsOwn(text: String) {
+        #expect(PolishGate.passages(text).count == 2)
+        #expect(PolishGate.tidy(text) { _, _ in "" } == text)
+    }
+    @Test func correctionsAreTidiedTogether() {
+        let text = "你好。我昨天去了北京。说错了，是上海。 谢谢！"
+        #expect(PolishGate.tidy(text) { _, body in body == "我昨天去了北京，说错了，是上海。" ? "我昨天去了上海。" : nil } == "你好。我昨天去了上海。 谢谢！")
+        #expect(PolishGate.tidy(text) { _, _ in "我昨天去了北京。" } == text)
+        #expect(PolishGate.tidy(text) { _, _ in nil } == text)
+        // Tidying starts from the corrected sentence, and its mistakes do not undo the correction.
+        let both = "呃，周五开会。不对，周一开会。"
+        #expect(PolishGate.tidy(both) { step, body in step == .correct ? "呃，周一开会。" : body == "呃，周一开会。" ? "周一开会。" : nil } == "周一开会。")
+        #expect(PolishGate.tidy(both) { step, _ in step == .correct ? "呃，周一开会。" : "周五开会。" } == "呃，周一开会。")
+    }
+    /// Joined for the model only. If nothing is taken back, every sentence keeps its own mark.
+    @Test func joinedSentencesComeApartAgain() {
+        for text in ["Could you book the room for Monday? Sorry, on Monday I'm travelling, let's talk later.", "太好了，周五上线！不对，周五不行。"] {
+            #expect(PolishGate.passages(text).count == 1)
+            #expect(PolishGate.tidy(text) { _, body in body } == text)
+            #expect(PolishGate.tidy(text) { _, body in body.replacingOccurrences(of: "，不对", with: "。不对").replacingOccurrences(of: ", Sorry", with: ". Sorry") } == text)
+        }
+    }
     @Test(arguments: ["嗯这个可以", "周五上线，啊不对，下周一上线", "是不是是不是已经好了", "can you can you check", "我我觉得可以", "一点五 GB", "用 Redis，啊不，用 Postgres", "两张票，不是，三张票"])
     func messySpeechGoesThrough(text: String) { #expect(PolishGate.needsPolish(text)) }
 }

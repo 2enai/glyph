@@ -163,6 +163,12 @@ extension SelfTest {
         for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
             CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
             await pause(0.06)
+            // Somebody took the mouse. The click went elsewhere, which says nothing about Glyph.
+            let now = CGEvent(source: nil)?.location ?? point
+            if abs(now.x - point.x) > 2 || abs(now.y - point.y) > 2 {
+                note("STOPPED: the mouse was moved")
+                leave(2)
+            }
         }
     }
 
@@ -193,15 +199,43 @@ extension SelfTest {
             delegate.menuNeedsUpdate(menu)
             return menu.items.firstIndex { $0.title.hasPrefix(title) }
         }
+        func entry(_ action: String) -> Int? {
+            delegate.menuNeedsUpdate(menu)
+            return menu.items.firstIndex { $0.identifier?.rawValue == action }
+        }
         prefs.history = [HistoryItem(text: "菜单里的上一条")]
-        if let i = item("复制上一条") { menu.performActionForItem(at: i) }
+        if let i = item("菜单里的上一条") { menu.performActionForItem(at: i) }
         check("menu: copy the last text", board.string(forType: .string) == "菜单里的上一条")
+        check("menu: every line has an icon", menu.items.allSatisfy { $0.isSeparatorItem || $0.image != nil })
+        let long = String(repeating: "帮我把这个 PR merge 到 main branch，\n", count: 500)
+        prefs.history = [HistoryItem(text: long)]
+        _ = item("")
+        let start = Date()
+        delegate.menuNeedsUpdate(menu)
+        let took = Date().timeIntervalSince(start)
+        check("menu: stays narrow", menu.size.width < 300 && took < 0.1, "\(menu.size.width) points, \(took) s")
+        if let i = entry("copyLast") {
+            check("menu: a long text is cut", menu.items[i].title.hasSuffix("…") && !menu.items[i].title.contains("\n"), menu.items[i].title)
+            menu.performActionForItem(at: i)
+        }
+        check("menu: but copied whole", board.string(forType: .string) == long)
         if let i = item("开始说话") { menu.performActionForItem(at: i) }
         check("menu: start", await started())
         await pause(0.3)
         if let i = item("完成") { menu.performActionForItem(at: i) }
         check("menu: finish", phase != .recording)
         app.dictation.cancel()
+        app.dictation.start()
+        await wait(8) { app.dictation.liveText.count > 5 }
+        check("menu: nothing to recover while talking", entry("recover") == nil)
+        app.dictation.cancel()
+        check("menu: shows what was cancelled", entry("recover").map { menu.items[$0].title.hasPrefix("明天") } == true, "\(menu.items.map(\.title))")
+        var recovered = ""
+        app.dictation.deliverOverride = { recovered = $0; return .inserted }
+        if let i = entry("recover") { menu.performActionForItem(at: i) }
+        await wait(8) { !phase.isBusy }
+        app.dictation.deliverOverride = nil
+        check("menu: recovers it", recovered.hasPrefix("明天") && entry("recover") == nil, recovered)
         await openFromMenuBar()
         let front = await wait(2) { NSApp.isActive && delegate.window?.isKeyWindow == true }
         check("menu: settings opens the window in front", front, "window \(delegate.window != nil), active \(NSApp.isActive), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")")
@@ -227,20 +261,21 @@ extension SelfTest {
         await open(.recognition)
         for (label, engine) in [("Qwen3-ASR 1.7B", EngineChoice.qwenLarge), ("苹果系统识别", .apple)] {
             await click(find("AXButton", label), label)
-            check("engine \(label)", prefs.engine == engine)
+            await check("engine \(label)", within: 1.5, "\(prefs.engine)") { prefs.engine == engine }
         }
         for (label, id) in [("粤语", "yue-CN"), ("English (US)", "en-US"), ("普通话（可夹英文）", "zh-CN")] {
             await choose(label, beside: "主要语言")
-            check("language \(label)", prefs.appleLocale == id, prefs.appleLocale)
+            await check("language \(label)", within: 1.5, prefs.appleLocale) { prefs.appleLocale == id }
         }
         await click(find("AXButton", "Qwen3-ASR 0.6B"), "0.6B")
-        check("engine Qwen3-ASR 0.6B", prefs.engine == .qwenSmall)
+        await check("engine Qwen3-ASR 0.6B", within: 1.5) { prefs.engine == .qwenSmall }
         await toggle("AI 整理") { prefs.polish }
         await toggle("边说边显示文字") { prefs.livePreview }
+        await toggle("句末加句号") { prefs.finalStop }
         await toggle("中英文之间加空格") { prefs.spacing }
         for (label, source) in [("Hugging Face", DownloadSource.huggingFace), ("ModelScope", .modelScope), ("自动选快的", .automatic)] {
             await choose(label, beside: "下载源")
-            check("download from \(label)", prefs.downloadSource == source)
+            await check("download from \(label)", within: 1.5) { prefs.downloadSource == source }
         }
 
         let spec = ModelSpec.asrSmall
@@ -384,7 +419,7 @@ extension SelfTest {
         await open(.general)
         for key in [TriggerKey.option, .rightCommand, .rightOption, .control, .off] {
             await choose(key.title, beside: "双击这个键开始")
-            check("shortcut menu \(key.title)", prefs.trigger == key, "\(prefs.trigger)")
+            await check("shortcut menu \(key.title)", within: 1.5, "\(prefs.trigger)") { prefs.trigger == key }
         }
         if let device = AudioDevices.inputs().first(where: { $0.name.contains("MacBook") }) {
             await choose(device.name, beside: "麦克风")

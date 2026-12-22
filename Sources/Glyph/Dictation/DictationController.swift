@@ -43,6 +43,25 @@ final class DictationController {
     /// The newest live text and the samples it covers.
     @ObservationIgnored private var preview: (text: String, from: Int, to: Int)?
 
+    /// What was said in a dictation that was cancelled or went wrong. Only in memory, and not for long.
+    struct Unfinished {
+        var samples: [Float]
+        var parts: [(raw: String, text: String)]
+        var preview: (text: String, from: Int, to: Int)?
+        var text: String
+        /// How much would be lost, in words. People say about four a second.
+        var weight: Int { max(TextNormalizer.wordCount(text), samples.count / 4_000) }
+    }
+    @ObservationIgnored private var isDelivering = false
+    /// Esc takes back a click on the wrong line of the menu.
+    var isRecovering: Bool { phase.isBusy && recovered == session }
+    @ObservationIgnored private var recovered = 0
+    /// What `recover` is putting back into the recorder.
+    @ObservationIgnored private var restoring: [Float]?
+    @ObservationIgnored private(set) var unfinished: Unfinished?
+    @ObservationIgnored private var unfinishedCount = 0
+    @ObservationIgnored var unfinishedLimit: TimeInterval = 5 * 60
+
     /// macOS runs short of memory.
     @ObservationIgnored private let memoryWarning = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
 
@@ -82,10 +101,7 @@ final class DictationController {
     func start(into receiver: ((String) -> Void)? = nil) {
         guard !phase.isBusy else { return }
         self.receiver = receiver
-        if let spec = prefs.engine.spec, !store.isInstalled(spec) {
-            fail(L("识别模型还没下载，打开 Glyph 设置下载"))
-            return
-        }
+        guard hasModel() else { return }
         session += 1
         let current = session
         liveText = ""
@@ -97,6 +113,10 @@ final class DictationController {
         startedAt = Date()
         stopFlag = Flag()
         set(.recording)
+        Task {
+            try? await Task.sleep(for: .seconds(maxDuration))
+            if current == session { finish() }
+        }
 
         Task {
             do {
@@ -119,6 +139,12 @@ final class DictationController {
         }
     }
 
+    private func hasModel() -> Bool {
+        guard let spec = prefs.engine.spec, !store.isInstalled(spec) else { return true }
+        fail(L("识别模型还没下载，打开 Glyph 设置下载"))
+        return false
+    }
+
     func finish() {
         guard phase == .recording else { return }
         let current = session
@@ -132,23 +158,74 @@ final class DictationController {
             if prefs.sounds { Sounds.stop.play() }
             await listenTask?.value
             guard current == session else { return }
-            do {
-                let last = try await recognizeTail()
-                guard current == session else { return }
-                await deliver(last, session: current)
-            } catch {
-                if current == session { fail(error.localizedDescription) }
-            }
+            await conclude(current)
+        }
+    }
+
+    private func conclude(_ current: Int) async {
+        do {
+            let last = try await recognizeTail()
+            guard current == session else { return }
+            await deliver(last, session: current)
+        } catch {
+            guard current == session else { return }
+            keepUnfinished()
+            fail(error.localizedDescription)
         }
     }
 
     func cancel() {
-        guard phase.isBusy else { return }
+        // The text is on its way to the app already.
+        guard phase.isBusy, !isDelivering else { return }
+        keepUnfinished()
         stopAndDiscard()
         set(.idle)
     }
 
-    /// Ends the session without a result. Audio is only kept while it is needed.
+    /// Esc is easily pressed by mistake, and a minute of talking would be gone.
+    private func keepUnfinished() {
+        let samples = restoring ?? recorder.samples(from: finishedSamples)
+        restoring = nil
+        // A cough or a click of the keyboard is not worth a line in the menu.
+        let last = preview.flatMap { $0.from == finishedSamples ? ($0.text, 0, $0.to - $0.from) : nil }
+        let unheard = Array(samples.dropFirst(last?.2 ?? 0))
+        guard !TextNormalizer.stripFillers(liveText).isEmpty || unheard.count >= 16_000 && Loudness.containsSpeech(unheard) else { return }
+        let new = Unfinished(samples: samples, parts: parts, preview: last, text: liveText)
+        // A few words and Esc again must not push out the minute from before.
+        if let unfinished, new.weight < 20, unfinished.weight > 3 * new.weight { return }
+        unfinished = new
+        unfinishedCount += 1
+        let this = unfinishedCount
+        Task {
+            try? await Task.sleep(for: .seconds(unfinishedLimit))
+            if this == unfinishedCount { unfinished = nil }
+        }
+    }
+
+    /// Goes on as if the dictation had been finished instead.
+    func recover() {
+        guard !phase.isBusy, let unfinished, hasModel() else { return }
+        self.unfinished = nil
+        session += 1
+        let current = session
+        receiver = nil
+        parts = unfinished.parts
+        preview = unfinished.preview
+        finishedSamples = 0
+        liveText = unfinished.text
+        restoring = unfinished.samples
+        recovered = current
+        set(.recognizing)
+        TextInserter.prepare()
+        Task {
+            await recorder.restore(session: current, unfinished.samples)
+            guard current == session else { return }
+            restoring = nil
+            await conclude(current)
+        }
+    }
+
+    /// Ends the session without a result.
     private func stopAndDiscard() {
         let ended = session
         session += 1
@@ -160,8 +237,9 @@ final class DictationController {
     }
 
     /// Puts the interface into a given state for `--shots`.
-    func stage(_ phase: Phase, text: String = "") {
+    func stage(_ phase: Phase, text: String = "", cancelled: String? = nil) {
         self.phase = phase
+        unfinished = cancelled.map { Unfinished(samples: [], parts: [], text: $0) }
         liveText = text
         startedAt = Date().addingTimeInterval(-7)
     }
@@ -197,7 +275,10 @@ final class DictationController {
             try await service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale)
         } catch {
             isLoadingModel = false
-            if current == session, phase == .recording { fail(error.localizedDescription) }
+            if current == session, phase == .recording {
+                keepUnfinished()
+                fail(error.localizedDescription)
+            }
             return
         }
         isLoadingModel = false
@@ -208,7 +289,6 @@ final class DictationController {
         var previewed = 0
         while current == session, phase == .recording {
             try? await Task.sleep(for: .milliseconds(80))
-            if Date().timeIntervalSince(startedAt) > maxDuration { finish(); return }
             let pending = recorder.samples(from: finishedSamples)
 
             if let cut = segmenter.cut(in: pending[...]) {
@@ -253,6 +333,9 @@ final class DictationController {
         return Corrections.apply(prefs.corrections, to: text, spacing: prefs.spacing)
     }
 
+    /// The way the user likes to write.
+    private func written(_ text: String) -> String { prefs.finalStop ? text : TextNormalizer.withoutFinalStop(text) }
+
     private func deliver(_ tail: String, session current: Int) async {
         let raw = Segmenter.join(parts.map(\.raw) + [tail])
         guard !raw.isEmpty else { fail(L("没听到说话")); return }
@@ -260,15 +343,19 @@ final class DictationController {
         if prefs.polish { set(.polishing) }
         let last = await tidy(tail)
         guard current == session else { return }
-        let text = clean(parts.map(\.text) + [last])
+        let text = written(clean(parts.map(\.text) + [last]))
         guard !text.isEmpty else { fail(L("没听到说话")); return }
+        // From here on nothing can get lost any more.
         recorder.discard()
+        parts = []
         liveText = text
         // A word said into Glyph's own text fields belongs to what is being edited there. In the
         // history it would push away the very entry somebody is correcting.
         if receiver != nil || TextInserter.ownEditor == nil {
-            prefs.remember(text, raw: TextNormalizer.normalize(raw, spacing: prefs.spacing))
+            prefs.remember(text, raw: written(TextNormalizer.normalize(raw, spacing: prefs.spacing)))
         }
+        isDelivering = true
+        defer { isDelivering = false }
         let outcome: TextInserter.Outcome
         if let receiver {
             receiver(text)

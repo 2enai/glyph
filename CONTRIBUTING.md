@@ -31,6 +31,12 @@ Permissions are tied to the signature. With an Apple Development certificate in 
 
 `DictationController` is the place to start reading. A dictation is recorded by `AudioRecorder`, recognized and tidied by `SpeechService`, and delivered by `TextInserter`, which asks `FocusPolicy` whether there is a text field.
 
+### What the model does, and what code does
+
+Whatever takes understanding is left to the model: which words are fillers, what somebody meant to say after "no wait". Please do not add lists of phrases for that, improve the prompts and examples in `TextPolisher` instead. Whatever has one right answer is plain code, such as the full stop that a user has switched off. Code also has the last word: `PolishGuard` compares every answer with what was said, and if in doubt the user's own words stay.
+
+`glyph-eval polish <model folder> <lines.txt>` shows what the model answers, what the guard says and what comes out.
+
 ## Test
 
 ```bash
@@ -58,6 +64,7 @@ To try audio files without any of that:
 
 ```bash
 /Applications/Glyph.app/Contents/MacOS/Glyph --simulate recording.wav   # 16 kHz mono
+scripts/demo.sh   # films docs/demo.gif again from dist/Glyph.app, needs ffmpeg
 ```
 
 Set `GLYPH_ENGINE` to `qwenSmall` or `apple` to use another engine.

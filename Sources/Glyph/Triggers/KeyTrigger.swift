@@ -10,6 +10,7 @@ final class KeyTrigger: @unchecked Sendable {
     private var detector = TapDetector()
     private var key: TriggerKey = .control
     private var recording = false
+    private var isCancellable = false
     private var keyIsDown = false
     private var tap: CFMachPort?
     private var thread: Thread?
@@ -18,7 +19,7 @@ final class KeyTrigger: @unchecked Sendable {
     init(onAction: @escaping @Sendable (TapDetector.Action) -> Void) { self.onAction = onAction }
 
     var isRunning: Bool { lock.withLock { tap != nil } }
-    func setRecording(_ value: Bool) { lock.withLock { recording = value } }
+    func setRecording(_ value: Bool, isCancellable: Bool) { lock.withLock { (recording, self.isCancellable) = (value, isCancellable) } }
     func setKey(_ value: TriggerKey) {
         lock.withLock { key = value; detector = TapDetector(); keyIsDown = false }
     }
@@ -26,6 +27,8 @@ final class KeyTrigger: @unchecked Sendable {
     /// Needs Accessibility permission. Returns false until it has been granted.
     @discardableResult
     func start() -> Bool {
+        // A test in the background must not take the Esc that somebody presses in their own app.
+        if SelfTest.isRequested, ["endurance", "hardware"].contains(SelfTest.section) { return true }
         guard !isRunning else { return true }
         guard AXIsProcessTrusted() else { return false }
         let types: [CGEventType] = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -72,7 +75,7 @@ final class KeyTrigger: @unchecked Sendable {
     func process(
         _ type: CGEventType, code: Int64, flags: CGEventFlags, now: TimeInterval
     ) -> (TapDetector.Action?, swallow: Bool) {
-        if type == .keyDown, code == 53, recording {
+        if type == .keyDown, code == 53, isCancellable {
             _ = detector.handle(.interference, at: now, isRecording: recording)
             return (.cancel, true)
         }

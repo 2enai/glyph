@@ -59,7 +59,10 @@ final class TestTarget: NSObject {
     private func step() async {
         if let wanted = try? String(contentsOfFile: folder + "/focus", encoding: .utf8), wanted != focused {
             switch wanted {
-            case "field": window.makeFirstResponder(field)
+            case "field":
+                window.makeFirstResponder(field)
+                // It selects everything, and new text would replace what is there.
+                field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
             case "middle":
                 window.makeFirstResponder(middle)
                 middle.currentEditor()?.selectedRange = NSRange(location: 1, length: 0)

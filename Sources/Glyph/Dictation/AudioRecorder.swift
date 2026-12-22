@@ -57,6 +57,16 @@ final class AudioRecorder: @unchecked Sendable {
         }
     }
 
+    /// Puts back what an earlier session recorded.
+    func restore(session: Int, _ audio: [Float]) async {
+        await withCheckedContinuation { c in
+            queue.async {
+                if self.begin(session) { self.lock.withLock { self.samples = audio } }
+                c.resume()
+            }
+        }
+    }
+
     private func begin(_ new: Int) -> Bool {
         guard new >= session else { return false }
         session = new

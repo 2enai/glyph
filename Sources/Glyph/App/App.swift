@@ -86,32 +86,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: Menu
 
+    /// What the user said is shown as it is, with an icon for what a click does.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        func add(_ title: String, _ action: Selector?, key: String = "") {
+        func add(_ title: String, _ icon: NSImage?, _ action: Selector, key: String = "", hint: String? = nil) {
             let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
             entry.target = self
+            entry.image = icon
+            entry.identifier = NSUserInterfaceItemIdentifier(NSStringFromSelector(action))
+            if let hint {
+                entry.toolTip = hint
+                entry.setAccessibilityLabel("\(hint): \(title)")
+            }
             menu.addItem(entry)
         }
+        func symbol(_ name: String) -> NSImage? {
+            NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+        }
         if !app.isReady {
-            add(L("完成设置…"), #selector(openStart))
+            add(L("完成设置…"), symbol("exclamationmark.circle"), #selector(openStart))
             menu.addItem(.separator())
         }
-        add(app.dictation.phase == .recording ? L("完成") : L("开始说话"), #selector(toggle))
-        if let last = app.prefs.history.first {
-            let preview = last.text.count > 24 ? String(last.text.prefix(24)) + "…" : last.text
-            add(L("复制上一条：\(preview)"), #selector(copyLast))
+        let isRecording = app.dictation.phase == .recording
+        add(isRecording ? L("完成") : L("开始说话"), menuBarImage(active: isRecording, size: 15), #selector(toggle))
+        if let words = app.dictation.unfinished?.text, !app.dictation.phase.isBusy {
+            let what = L("找回刚才没输入的话")
+            add(words.isEmpty ? what : MenuText.fit(words), symbol("arrow.uturn.backward"), #selector(recover), hint: words.isEmpty ? nil : what)
         }
+        if let last = app.prefs.history.first { add(MenuText.fit(last.text), symbol("doc.on.doc"), #selector(copyLast), hint: L("复制上一条")) }
         menu.addItem(.separator())
-        add(L("设置…"), #selector(openSettings), key: ",")
-        menu.addItem(.separator())
-        add(L("退出 Glyph"), #selector(quit), key: "q")
+        add(L("设置…"), symbol("gearshape"), #selector(openSettings), key: ",")
+        add(L("退出 Glyph"), symbol("power"), #selector(quit), key: "q")
     }
 
     @objc private func openStart() { showSettings(.start) }
     @objc private func openSettings() { showSettings() }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func toggle() { app.dictation.toggle() }
+    @objc private func recover() { app.dictation.recover() }
     @objc private func copyLast() {
         guard let text = app.prefs.history.first?.text else { return }
         NSPasteboard.general.clearContents()
@@ -182,5 +195,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         edit.submenu = menu
         main.items = [app, edit, file]
         return main
+    }
+}
+
+/// Keeps the menu narrow whatever was said.
+enum MenuText {
+    static let width: CGFloat = 170
+
+    static func fit(_ text: String) -> String {
+        let font = NSFont.menuFont(ofSize: 0)
+        func isWide(_ s: String) -> Bool { (s as NSString).size(withAttributes: [.font: font]).width > width }
+        // More never fits, and a dictation can be ten minutes long.
+        let line = text.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard isWide(line) || text.count > 200 else { return line }
+        var short = line
+        while !short.isEmpty, isWide(short + "…") { short.removeLast() }
+        return short.trimmingCharacters(in: .whitespaces) + "…"
     }
 }
