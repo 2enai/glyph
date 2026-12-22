@@ -1,4 +1,5 @@
 import Foundation
+import GlyphCore
 import IOKit.hid
 
 /// Listens to buttons on external HID hardware: foot pedals, macro pads, presenters,

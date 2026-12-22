@@ -1,4 +1,5 @@
 import AppKit
+import GlyphCore
 import SwiftUI
 
 @main @MainActor
@@ -30,11 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         hud = HUDPanel(controller: app.dictation, prefs: app.prefs)
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = menuBarImage(active: false)
-        item.button?.setAccessibilityLabel(L("Glyph 语音输入"))
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        NSApp.mainMenu = Self.editMenu()
+        nameThings()
+        app.prefs.onLanguageChange = { [weak self] in self?.nameThings() }
 
         app.onPhaseChange = { [weak self] phase in
             self?.hud.update(for: phase)
@@ -117,19 +118,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    static let settingsStyle: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-
     private func showSettings(_ page: Page) {
         app.page = page
         window?.delegate = nil
         window?.close()
         // While there is a window, Glyph sits in the Dock and in ⌘Tab like any other app.
         NSApp.setActivationPolicy(.regular)
-        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: app)))
-        window.title = "Glyph"
-        window.styleMask = Self.settingsStyle
-        window.setContentSize(CGSize(width: 780, height: 600))
-        window.isReleasedWhenClosed = false
+        let window = SettingsView.window(app: app)
         window.delegate = self
         window.center()
         self.window = window
@@ -155,6 +150,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Once everything is set up, the menu bar icon is enough.
     func windowWillClose(_ notification: Notification) {
         if app.isReady { NSApp.setActivationPolicy(.accessory) }
+    }
+
+    /// The text that stays around. Everything else is looked up when it is shown.
+    private func nameThings() {
+        item.button?.setAccessibilityLabel(L("Glyph 语音输入"))
+        NSApp.mainMenu = Self.editMenu()
     }
 
     /// Without a main menu, ⌘C, ⌘V and ⌘A do nothing in our own text fields.

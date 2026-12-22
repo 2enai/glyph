@@ -9,13 +9,14 @@
 Press Control twice, talk, press it once more. The text appears where your cursor is. Glyph is built for people who mix Chinese and English in one sentence, and it also handles the other languages Qwen3-ASR knows.
 
 <p align="center"><img src="docs/window.png" width="560" alt="The floating window showing a sentence that mixes Chinese and English"></p>
+<p align="center"><img src="docs/settings.png" width="640" alt="The settings window: an ink ring that starts a dictation, on a foggy background"></p>
 
 - **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Only model downloads use the network.
 - **Live.** Text shows up while you talk, usually final within a second after you stop.
 - **Tidy, not creative.** A small language model removes fillers and keeps the corrected version when you correct yourself. Every edit is checked by plain code. If it changed what you said, your own words are used.
 - **Any trigger.** Control, Option or Command, a foot pedal, a gamepad, a Stream Deck, a script.
 
-Needs a Mac with Apple silicon and macOS 26. The interface is in English and Chinese.
+Needs a Mac with Apple silicon and macOS 26. The interface is in English and Chinese. It follows the system, or pick one in General.
 
 ## Install
 

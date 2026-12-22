@@ -112,8 +112,10 @@ struct Inked: View {
     var body: some View {
         GeometryReader { area in
             let size = min(area.size.width, area.size.height), big = size * oversample
-            Canvas { context, canvas in
-                let path = ring.path(in: CGRect(origin: .zero, size: canvas))
+            // A canvas cuts off what leaves it. The hairs and their bleed reach a little outside.
+            let margin = big * 0.1
+            Canvas { context, _ in
+                let path = ring.path(in: CGRect(x: margin, y: margin, width: big, height: big))
                 var bleed = context
                 bleed.addFilter(.blur(radius: big * 0.014))
                 bleed.fill(path, with: .color(color.opacity(0.3)))
@@ -121,7 +123,7 @@ struct Inked: View {
                 context.addFilter(.blur(radius: big * 0.006))
                 context.drawLayer { $0.fill(path, with: .color(.black)) }
             }
-            .frame(width: big, height: big)
+            .frame(width: big + 2 * margin, height: big + 2 * margin)
             .scaleEffect(1 / oversample)
             .frame(width: size, height: size)
         }

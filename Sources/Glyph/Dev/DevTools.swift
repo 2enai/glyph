@@ -63,7 +63,7 @@ enum DevTools {
     /// touching the microphone, the clipboard or any other app.
     /// `--demo` also shows the floating window, and saves its frames to GLYPH_FRAMES if set.
     private static func simulate(_ files: [String], onScreen: Bool = false) async {
-        let prefs = Preferences(defaults: UserDefaults(suiteName: "glyph.simulate")!)
+        let prefs = Preferences(domain: "glyph.simulate")
         prefs.sounds = false
         prefs.keepHistory = false
         if let engine = ProcessInfo.processInfo.environment["GLYPH_ENGINE"].flatMap(EngineChoice.init) { prefs.engine = engine }
@@ -118,7 +118,7 @@ enum DevTools {
 
     /// Renders every page and HUD state off screen.
     private static func shots(to folder: String) async {
-        let prefs = Preferences(defaults: UserDefaults(suiteName: "glyph.shots")!)
+        let prefs = Preferences(domain: "glyph.shots")
         prefs.history = [
             HistoryItem(text: "我们定在下周一上线，然后你通知一下 QA。", raw: "我们定在周五上线，啊不对，是下周一上线，然后你通知一下 QA。"),
             HistoryItem(text: "帮我把这个 PR merge 到 main branch，然后 deploy 到 production。"),
@@ -127,16 +127,11 @@ enum DevTools {
         for dark in [false, true] {
             for page in Page.allCases {
                 app.page = page
-                let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: app)))
-                window.setContentSize(CGSize(width: 780, height: 640))
+                let window = SettingsView.window(app: app)
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 window.setFrameOrigin(CGPoint(x: -4000, y: -4000))
                 window.orderFrontRegardless()
                 try? await Task.sleep(for: .milliseconds(500))
-                if page == .start, let list = firstTable(in: window.contentView!) {
-                    print("sidebar rows: \(list.numberOfRows)")
-                    capture(list, "\(folder)/sidebar-\(dark ? "dark" : "light").png")
-                }
                 capture(window.contentView!, "\(folder)/\(page.rawValue)-\(dark ? "dark" : "light").png")
                 window.close()
             }
@@ -146,7 +141,7 @@ enum DevTools {
             ("live", .recording, "帮我把这个 PR merge 到 main branch"),
             ("copied", .copied, "我们定在下周一上线，然后你通知一下 QA。"),
             ("long", .recording, "然后我会说中文或者英文或者中英夹杂，你去识别这个语音输入。如果已经 focus 在某一个输入框当中，那么就直接把我输入的内容输入进去。如果没有在这个输入框中，那你就复制到粘贴板。然后这个语音输入需要具备 AI 的功能。"),
-            ("failed", .failed("没听到说话"), ""),
+            ("failed", .failed(L("没听到说话")), ""),
         ]
         for dark in [false, true] { for (name, phase, text) in states {
             app.dictation.stage(phase, text: text)
@@ -163,11 +158,15 @@ enum DevTools {
         UserDefaults.standard.removePersistentDomain(forName: "glyph.shots")
     }
 
-    private static func firstTable(in view: NSView) -> NSTableView? {
-        view as? NSTableView ?? view.subviews.lazy.compactMap(firstTable).first
-    }
-
-    private static func capture(_ view: NSView, _ path: String) {
+    /// The window as the screen shows it. Our own windows need no permission. The function is
+    /// hidden from Swift since macOS 15 but still there; without it, draw the view instead.
+    static func capture(_ view: NSView, _ path: String) {
+        typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        if let window = view.window, let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+           // Only this window, without its shadow, at full resolution.
+           let image = unsafeBitCast(symbol, to: WindowImage.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 | 1 << 3) {
+            return write(image.takeRetainedValue(), path)
+        }
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         write(rep.cgImage, path)

@@ -5,16 +5,13 @@ struct WordsPage: View {
     @State private var text = ""
 
     var body: some View {
-        Form {
-            Section {
+        Sheet(title: Page.words.title) {
+            Block(title: "一行一个", note: "人名、产品名、公司名、技术词。AI 听的时候会优先往这些词上靠，比如把“鲲”听对成 Qwen。放最常说错的几十个就够，太多反而会干扰。") {
                 TextEditor(text: $text)
-                    .font(.body).scrollContentBackground(.hidden).frame(minHeight: 260)
+                    .font(.system(size: 15, weight: .light)).lineSpacing(5)
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 340).padding(.horizontal, -5)
                     .accessibilityLabel("常用词")
-            } header: {
-                Text("一行一个")
-            } footer: {
-                Text("人名、产品名、公司名、技术词。AI 听的时候会优先往这些词上靠，比如把“鲲”听对成 Qwen。放最常说错的几十个就够，太多反而会干扰。")
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .onAppear { text = prefs.vocabulary.joined(separator: "\n") }

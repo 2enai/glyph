@@ -2,11 +2,6 @@ import Foundation
 import GlyphCore
 import Observation
 
-/// A string in the language of the interface. SwiftUI does this by itself for literals in `Text`
-/// and friends; everything that is passed around as a `String` has to go through here.
-/// The Chinese text is the key, translations are in `Resources/en.lproj`.
-func L(_ text: String.LocalizationValue) -> String { String(localized: text) }
-
 enum TriggerKey: String, Codable, CaseIterable {
     case control, option, rightCommand, rightOption, off
 
@@ -70,6 +65,22 @@ struct HistoryItem: Codable, Identifiable, Equatable {
 final class Preferences {
     @ObservationIgnored private let defaults: UserDefaults
 
+    /// The language of the interface, nil to follow the system. Kept where System Settings keeps
+    /// the language it lets people choose for a single app, so that the two always agree.
+    var language: Language? {
+        didSet {
+            if let language {
+                defaults.set([language.rawValue], forKey: "AppleLanguages")
+            } else {
+                defaults.removeObject(forKey: "AppleLanguages")
+            }
+            Language.current = interface
+            onLanguageChange()
+        }
+    }
+    var interface: Language { language ?? .preferred() }
+    @ObservationIgnored var onLanguageChange = {}
+
     var trigger: TriggerKey { didSet { save(trigger, "trigger") } }
     var engine: EngineChoice { didSet { save(engine, "engine") } }
     var appleLocale: String { didSet { save(appleLocale, "appleLocale") } }
@@ -89,8 +100,13 @@ final class Preferences {
         "Supabase", "React", "TypeScript", "Python", "Swift", "PR", "API",
     ]
 
-    init(defaults: UserDefaults = .standard) {
+    /// The checks in `Dev` bring a domain of their own.
+    init(domain: String? = nil) {
+        let defaults = domain.flatMap { UserDefaults(suiteName: $0) } ?? .standard
         self.defaults = defaults
+        // Asked for by domain, because a plain lookup also finds the language of the system.
+        let own = (domain ?? Bundle.main.bundleIdentifier).flatMap { defaults.persistentDomain(forName: $0) }
+        language = (own?["AppleLanguages"] as? [String]).map { .preferred(among: $0) }
         func load<T: Decodable>(_ key: String, _ fallback: T) -> T {
             defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? fallback
         }
@@ -107,6 +123,7 @@ final class Preferences {
         device = load("device", nil)
         downloadSource = load("downloadSource", .automatic)
         history = load("history", [])
+        Language.current = interface
     }
 
     private func save<T: Encodable>(_ value: T, _ key: String) {

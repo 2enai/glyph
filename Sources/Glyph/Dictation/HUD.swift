@@ -57,6 +57,7 @@ struct HUDView: View {
         }
         .padding(.bottom, 18)
         .frame(width: HUDPanel.size.width, height: HUDPanel.size.height, alignment: .bottom)
+        .environment(\.locale, prefs.interface.locale)
     }
 
     private var card: some View {

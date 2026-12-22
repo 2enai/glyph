@@ -9,8 +9,9 @@
 双击 Control 说话，中文、英文、中英夹杂都行，文字直接进输入框。
 
 <p align="center"><img src="docs/window.png" width="560" alt="浮窗里正在显示一句中英夹杂的话"></p>
+<p align="center"><img src="docs/settings.png" width="640" alt="设置窗口：雾色背景上的一个墨环，点一下就开始说话"></p>
 
-需要 Apple 芯片和 macOS 26。界面有中文和英文，跟随系统语言。想单独给 Glyph 换语言，在“系统设置 > 通用 > 语言与地区 > 应用程序”里加上它。
+需要 Apple 芯片和 macOS 26。界面有中文和英文，默认跟随系统，也可以在“通用”页里选。
 
 ## 安装
 

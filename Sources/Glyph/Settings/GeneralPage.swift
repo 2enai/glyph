@@ -1,3 +1,4 @@
+import GlyphCore
 import SwiftUI
 
 struct GeneralPage: View {
@@ -7,21 +8,19 @@ struct GeneralPage: View {
     @State private var microphones: [AudioDevices.Device] = []
 
     var body: some View {
-        Form {
-            Section {
-                Picker("双击这个键开始", selection: $prefs.trigger) {
-                    ForEach(TriggerKey.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .onChange(of: prefs.trigger) { app.triggerKeyChanged() }
-                Picker("麦克风", selection: $prefs.microphoneUID) {
-                    Text("跟随系统").tag(String?.none)
-                    ForEach(microphones) { Text($0.name).tag(String?.some($0.id)) }
-                }
+        Sheet(title: Page.general.title) {
+            Block {
+                Choice("双击这个键开始", selection: $prefs.trigger, options: TriggerKey.allCases.map { ($0, $0.title) })
+                    .onChange(of: prefs.trigger) { app.triggerKeyChanged() }
+                Choice("麦克风", selection: $prefs.microphoneUID,
+                       options: [(nil, L("跟随系统"))] + microphones.map { ($0.id, $0.name) })
             }
-            Section {
-                Toggle("登录时启动", isOn: $login).onChange(of: login) { app.launchesAtLogin = login }
-                Toggle("开始和结束时播放提示音", isOn: $prefs.sounds)
-                Toggle(isOn: $prefs.keepHistory) { row("保留历史", "最近 100 条，只存在这台 Mac 上。关闭会清空") }
+            Block {
+                Choice("界面语言", selection: $prefs.language,
+                       options: [(nil, L("跟随系统"))] + Language.allCases.map { ($0, $0.name) })
+                Switch("登录时启动", isOn: $login).onChange(of: login) { app.launchesAtLogin = login }
+                Switch("开始和结束时播放提示音", isOn: $prefs.sounds)
+                Switch("保留历史", "最近 100 条，只存在这台 Mac 上。关闭会清空", isOn: $prefs.keepHistory)
             }
         }
         .onAppear { login = app.launchesAtLogin; microphones = AudioDevices.inputs() }

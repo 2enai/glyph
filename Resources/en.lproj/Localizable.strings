@@ -43,8 +43,6 @@
 "待完成" = "To do";
 
 /* Get Started */
-"让声音拥有形状" = "Glyph";
-"先试一句" = "Try it";
 "你说的话会出现在这里" = "What you say appears here";
 "说完了" = "Done";
 "正在识别" = "Recognizing";
@@ -65,16 +63,14 @@
 "在这台 Mac 上运行，不联网。" = "Runs on this Mac, offline.";
 "已完成" = "Done";
 "未完成" = "Not done";
-"快捷键" = "Shortcut";
 "说完" = "Finish";
 "再按一次" = "Press again";
 "再按一下 %@" = "Press %@ once";
 "按住说话" = "Push to talk";
-"第二下按住不放，松开就完成" = "Hold the second press, let go to finish";
+"第二下按住，松开完成" = "Hold the second press, let go to finish";
 "取消" = "Cancel";
 "按外接设备的按钮" = "Press the button on your device";
-"快速连按两下 control 键（键盘左下角，标着 ⌃）" = "Press Control ⌃ twice quickly";
-"快速连按两下 %@ 键" = "Press %@ twice quickly";
+"连按两下 %@" = "Press %@ twice";
 
 /* System Settings panes, in case macOS runs in another language than Glyph */
 "辅助功能" = "Accessibility (辅助功能)";
@@ -149,6 +145,7 @@
 /* General */
 "双击这个键开始" = "Double-tap to start";
 "跟随系统" = "Same as system";
+"界面语言" = "Language";
 "登录时启动" = "Open at login";
 "开始和结束时播放提示音" = "Play a sound at start and finish";
 "保留历史" = "Keep history";

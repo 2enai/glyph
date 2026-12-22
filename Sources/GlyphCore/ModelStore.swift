@@ -18,9 +18,9 @@ public final class ModelStore: Sendable {
         case checksum(String), http(Int), stalled
         public var errorDescription: String? {
             switch self {
-            case .checksum(let f): String(localized: "\(f) 校验不通过，已删除，请重新下载")
-            case .http(let code): String(localized: "下载服务器返回错误 \(code)")
-            case .stalled: String(localized: "下载中断，再点一次会从断点继续")
+            case .checksum(let f): L("\(f) 校验不通过，已删除，请重新下载")
+            case .http(let code): L("下载服务器返回错误 \(code)")
+            case .stalled: L("下载中断，再点一次会从断点继续")
             }
         }
     }

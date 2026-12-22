@@ -23,7 +23,7 @@ enum SelfTest {
     static func makeApp() -> AppState {
         guard isRequested else { return AppState(prefs: Preferences()) }
         UserDefaults.standard.removePersistentDomain(forName: domain)
-        let prefs = Preferences(defaults: UserDefaults(suiteName: domain)!)
+        let prefs = Preferences(domain: domain)
         prefs.engine = .qwenSmall
         prefs.sounds = false
         // Only the section about shortcuts may react to them.

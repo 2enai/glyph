@@ -1,6 +1,7 @@
 #!/bin/bash
 # Uses the installed Glyph the way a person does and checks what happens. See CONTRIBUTING.md.
 # Usage: scripts/selftest.sh [endurance] [hardware] [typing] [apps] [settings]
+# GLYPH_PICTURES=folder keeps a picture of every settings page.
 set -uo pipefail
 
 APP=${GLYPH_APP:-/Applications/Glyph.app}
@@ -39,6 +40,7 @@ for section in "$@"; do
         sleep 1
     done
     cat "$folder/$section.txt" 2>/dev/null || echo "no answer"
+    [[ -n ${GLYPH_PICTURES:-} ]] && cp "$folder"/*.png "$GLYPH_PICTURES" 2>/dev/null
     grep -q "^DONE all passed" "$folder/$section.txt" 2>/dev/null || result=1
 done
 exit $result
