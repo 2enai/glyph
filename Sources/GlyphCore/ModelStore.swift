@@ -61,22 +61,38 @@ public final class ModelStore: Sendable {
             }
             let partial = dir.appending(path: file.path + ".partial")
             let before = done
+            var failures = 0
             while true {
+                let had = size(partial) ?? 0
                 do {
                     try await Fetcher.fetch(sources[0].url(spec, file.path), to: partial, expected: file.size) {
                         progress(Double(before + $0) / Double(spec.totalSize))
                     }
-                    break
+                    if try Self.sha256(partial) == file.sha256 { break }
+                    try? FileManager.default.removeItem(at: partial)
+                    throw Failure.checksum(file.path)
                 } catch {
                     try Task.checkCancellation()
-                    // Same bytes on both hosts, so the other one can continue this file.
-                    guard sources.count > 1 else { throw error }
-                    sources.removeFirst()
+                    if (error as? CocoaError)?.code == .fileWriteOutOfSpace {
+                        // Do not leave the disk full.
+                        try? FileManager.default.removeItem(at: partial)
+                        throw error
+                    }
+                    let isDropped = if case Failure.stalled = error { true } else { error is URLError }
+                    if isDropped, (size(partial) ?? 0) > had {
+                        // Half an hour of downloading survives a bad connection.
+                        failures = 0
+                    } else if sources.count > 1 {
+                        // Same bytes on both hosts, so the other one can continue this file.
+                        sources.removeFirst()
+                        continue
+                    } else {
+                        guard isDropped else { throw error }
+                        failures += 1
+                        guard failures < 5 else { throw Failure.stalled }
+                    }
+                    try await Task.sleep(for: .seconds(3))
                 }
-            }
-            guard try Self.sha256(partial) == file.sha256 else {
-                try? FileManager.default.removeItem(at: partial)
-                throw Failure.checksum(file.path)
             }
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.moveItem(at: partial, to: target)
