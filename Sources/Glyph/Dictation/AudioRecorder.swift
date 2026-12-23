@@ -29,6 +29,12 @@ final class AudioRecorder: @unchecked Sendable {
     private var session = 0
     /// Whether the sound comes from the wireless recorder.
     private var isRemote = false
+    /// The microphone went away, and there is no other yet.
+    private var isReopening = false
+    /// How often it started in this session and then brought nothing.
+    private var silentStarts = 0
+    /// No microphone came back. Gets the session.
+    var onLost: ((Int) -> Void)?
 
     var count: Int { lock.withLock { samples.count } }
     func samples(from start: Int, to end: Int? = nil) -> [Float] {
@@ -96,6 +102,7 @@ final class AudioRecorder: @unchecked Sendable {
     private func begin(_ new: Int) -> Bool {
         guard new >= session else { return false }
         session = new
+        silentStarts = 0
         stopEngine()
         discard()
         return true
@@ -105,6 +112,7 @@ final class AudioRecorder: @unchecked Sendable {
 
     private func startEngine() throws {
         stopEngine()
+        if failures > 0 { failures -= 1; throw Failure.noInput }
         let engine = AVAudioEngine()
         let input = engine.inputNode
         if let deviceUID, var id = AudioDevices.id(forUID: deviceUID), let unit = input.audioUnit {
@@ -112,12 +120,16 @@ final class AudioRecorder: @unchecked Sendable {
                 unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
                 &id, UInt32(MemoryLayout<AudioDeviceID>.size))
         }
-        let format = input.outputFormat(forBus: 0)
+        // What the chosen microphone brings. The output side still tells that of the system's own choice,
+        // and a tap with the wrong format brings nothing at all.
+        let format = input.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0,
               let converter = AVAudioConverter(from: format, to: Self.target) else { throw Failure.noInput }
 
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.append(buffer, converter: converter)
+        if deafStarts > 0 { deafStarts -= 1 } else {
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+                self?.append(buffer, converter: converter)
+            }
         }
         engine.prepare()
         do { try engine.start() } catch { throw Failure.start(error.localizedDescription) }
@@ -130,13 +142,33 @@ final class AudioRecorder: @unchecked Sendable {
             self?.queue.async { [weak self] in
                 // Choosing a specific microphone sends this too, with the engine still running.
                 guard let self, let engine = self.engine, !engine.isRunning else { return }
-                try? self.startEngine()
+                self.reopen()
             }
+        }
+
+        // While headsets change, the engine may run without being connected to the microphone, and
+        // nothing tells. A wireless one is allowed more time with every try.
+        let before = count
+        queue.asyncAfter(deadline: .now() + 1 + Double(silentStarts)) { [weak self, weak engine] in
+            guard let self, let engine, self.engine === engine, self.count == before, self.silentStarts < 3 else { return }
+            self.silentStarts += 1
+            self.reopen()
+        }
+    }
+
+    /// The next microphone may need a moment. Gives it five seconds.
+    private func reopen(attempt: Int = 0) {
+        if (try? startEngine()) != nil { return }
+        guard attempt < 16 else { onLost?(session); return }
+        isReopening = true
+        queue.asyncAfter(deadline: .now() + 0.3) {
+            if self.isReopening { self.reopen(attempt: attempt + 1) }
         }
     }
 
     private func stopEngine() {
         isRemote = false
+        isReopening = false
         feed?.cancel()
         feed = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }
@@ -161,7 +193,20 @@ final class AudioRecorder: @unchecked Sendable {
         lock.withLock { samples.append(contentsOf: chunk) }
     }
 
-    // MARK: Developer hook
+    // MARK: Developer hooks
+
+    /// How often opening a microphone fails from now on.
+    private var failures = 0
+    /// How often it runs without bringing any sound.
+    private var deafStarts = 0
+    /// As if the headset was unplugged and the next microphone was not ready.
+    func loseMicrophone(failures: Int = 0, deafStarts: Int = 0) {
+        queue.async { [self] in
+            (self.failures, self.deafStarts) = (failures, deafStarts)
+            engine?.stop()
+            reopen()
+        }
+    }
 
     /// Feeds a file at real-time speed instead of the microphone. Used by `--simulate`.
     func startSimulated(session: Int, _ audio: [Float]) {
