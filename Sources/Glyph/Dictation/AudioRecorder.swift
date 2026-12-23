@@ -16,14 +16,12 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     static let sampleRate = 16_000.0
-    private static let target = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
-
     private let queue = DispatchQueue(label: "glyph.audio", qos: .userInteractive)
     private let lock = NSLock()
     private var samples: [Float] = []
-    private var engine: AVAudioEngine?
-    private var observer: NSObjectProtocol?
+    private var microphone: Microphone?
+    /// Counts the microphones opened and closed, so that nothing late of one gets into the next recording.
+    private var turn = 0
     private var deviceUID: String?
     private var feed: Task<Void, Never>?
     private var session = 0
@@ -51,7 +49,7 @@ final class AudioRecorder: @unchecked Sendable {
             queue.async {
                 guard self.begin(session) else { return c.resume(throwing: CancellationError()) }
                 self.deviceUID = deviceUID
-                c.resume(with: Result { try self.startEngine() })
+                c.resume(with: Result { try self.openMicrophone() })
             }
         }
     }
@@ -83,7 +81,7 @@ final class AudioRecorder: @unchecked Sendable {
     func stop(session: Int) async {
         await withCheckedContinuation { c in
             queue.async {
-                if self.session == session { self.stopEngine() }
+                if self.session == session { self.stopFeeding() }
                 c.resume()
             }
         }
@@ -103,62 +101,46 @@ final class AudioRecorder: @unchecked Sendable {
         guard new >= session else { return false }
         session = new
         silentStarts = 0
-        stopEngine()
+        stopFeeding()
         discard()
         return true
     }
 
     func discard() { lock.withLock { samples = [] } }
 
-    private func startEngine() throws {
-        stopEngine()
+    private func openMicrophone() throws {
+        stopFeeding()
         if failures > 0 { failures -= 1; throw Failure.noInput }
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        if let deviceUID, var id = AudioDevices.id(forUID: deviceUID), let unit = input.audioUnit {
-            AudioUnitSetProperty(
-                unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+        guard let device = AudioDevices.input(preferring: deviceUID) else { throw Failure.noInput }
+        let turn = lock.withLock { self.turn }, isDeaf = deafStarts > 0
+        if isDeaf { deafStarts -= 1 }
+        let microphone = try Microphone(device) { [weak self] chunk in
+            guard let self, !isDeaf else { return }
+            lock.withLock { if self.turn == turn { self.samples += chunk } }
         }
-        // What the chosen microphone brings. The output side still tells that of the system's own choice,
-        // and a tap with the wrong format brings nothing at all.
-        let format = input.inputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0,
-              let converter = AVAudioConverter(from: format, to: Self.target) else { throw Failure.noInput }
+        self.microphone = microphone
+        watch(microphone, count: count, since: Date())
+    }
 
-        if deafStarts > 0 { deafStarts -= 1 } else {
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-                self?.append(buffer, converter: converter)
-            }
-        }
-        engine.prepare()
-        do { try engine.start() } catch { throw Failure.start(error.localizedDescription) }
-        self.engine = engine
-
-        // Plugging in or losing a headset stops the engine. Keep what we have and go on.
-        observer = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
-            self?.queue.async { [weak self] in
-                // Choosing a specific microphone sends this too, with the engine still running.
-                guard let self, let engine = self.engine, !engine.isRunning else { return }
-                self.reopen()
-            }
-        }
-
-        // While headsets change, the engine may run without being connected to the microphone, and
-        // nothing tells. A wireless one is allowed more time with every try.
-        let before = count
-        queue.asyncAfter(deadline: .now() + 1 + Double(silentStarts)) { [weak self, weak engine] in
-            guard let self, let engine, self.engine === engine, self.count == before, self.silentStarts < 3 else { return }
-            self.silentStarts += 1
-            self.reopen()
+    /// Headsets come and go while somebody talks. Looks four times a second whether this is still the
+    /// microphone to use, the way it was, and whether it brings anything. Keeps what was recorded.
+    private func watch(_ microphone: Microphone, count before: Int, since: Date) {
+        queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.microphone === microphone else { return }
+            let count = count
+            if count > before { silentStarts = 0 }
+            // A wireless one may take its time. It is allowed more with every try.
+            let isSilent = count == before && silentStarts < 3 && Date().timeIntervalSince(since) > 1 + Double(silentStarts)
+            if isSilent { silentStarts += 1 }
+            if isSilent || AudioDevices.input(preferring: deviceUID) != microphone.device
+                || AudioDevices.format(of: microphone.device)?.mSampleRate != microphone.sampleRate { return reopen() }
+            watch(microphone, count: count, since: count > before ? Date() : since)
         }
     }
 
     /// The next microphone may need a moment. Gives it five seconds.
     private func reopen(attempt: Int = 0) {
-        if (try? startEngine()) != nil { return }
+        if (try? openMicrophone()) != nil { return }
         guard attempt < 16 else { onLost?(session); return }
         isReopening = true
         queue.asyncAfter(deadline: .now() + 0.3) {
@@ -166,31 +148,14 @@ final class AudioRecorder: @unchecked Sendable {
         }
     }
 
-    private func stopEngine() {
+    private func stopFeeding() {
         isRemote = false
         isReopening = false
         feed?.cancel()
         feed = nil
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
-    }
-
-    private func append(_ buffer: AVAudioPCMBuffer, converter: AVAudioConverter) {
-        let ratio = Self.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
-        guard let out = AVAudioPCMBuffer(pcmFormat: Self.target, frameCapacity: capacity) else { return }
-        var fed = false
-        converter.convert(to: out, error: nil) { _, status in
-            status.pointee = fed ? .noDataNow : .haveData
-            defer { fed = true }
-            return fed ? nil : buffer
-        }
-        guard out.frameLength > 0, let data = out.floatChannelData?[0] else { return }
-        let chunk = Array(UnsafeBufferPointer(start: data, count: Int(out.frameLength)))
-        lock.withLock { samples.append(contentsOf: chunk) }
+        lock.withLock { turn += 1 }
+        microphone?.close()
+        microphone = nil
     }
 
     // MARK: Developer hooks
@@ -203,7 +168,7 @@ final class AudioRecorder: @unchecked Sendable {
     func loseMicrophone(failures: Int = 0, deafStarts: Int = 0) {
         queue.async { [self] in
             (self.failures, self.deafStarts) = (failures, deafStarts)
-            engine?.stop()
+            microphone?.close()
             reopen()
         }
     }
@@ -224,6 +189,59 @@ final class AudioRecorder: @unchecked Sendable {
     }
 }
 
+/// One microphone, straight from Core Audio. AVAudioEngine always begins with the system's choice, and
+/// being told to use another one while it still sets itself up damages its memory.
+private final class Microphone {
+    let device: AudioDeviceID
+    let sampleRate: Double
+    private var proc: AudioDeviceIOProcID?
+
+    /// `receive` gets mono 16 kHz pieces, on a thread of its own.
+    init(_ device: AudioDeviceID, receive: @escaping @Sendable ([Float]) -> Void) throws {
+        self.device = device
+        sampleRate = AudioDevices.format(of: device)?.mSampleRate ?? 0
+        guard sampleRate > 0,
+              let source = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+              let target = AVAudioFormat(standardFormatWithSampleRate: AudioRecorder.sampleRate, channels: 1),
+              let converter = AVAudioConverter(from: source, to: target) else { throw AudioRecorder.Failure.noInput }
+        let ratio = target.sampleRate / source.sampleRate
+
+        func check(_ status: OSStatus) throws {
+            guard status != noErr else { return }
+            close()
+            throw AudioRecorder.Failure.start(NSError(domain: NSOSStatusErrorDomain, code: Int(status)).localizedDescription)
+        }
+        let queue = DispatchQueue(label: "glyph.microphone", qos: .userInteractive)
+        try check(AudioDeviceCreateIOProcIDWithBlock(&proc, device, queue) { _, input, _, _, _ in
+            let streams = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+            guard let stream = streams.first(where: { $0.mData != nil && $0.mNumberChannels > 0 }) else { return }
+            // Core Audio brings 32 bit floats, channel by channel. The first one is enough.
+            let channels = Int(stream.mNumberChannels), frames = Int(stream.mDataByteSize) / 4 / channels
+            let data = stream.mData!.assumingMemoryBound(to: Float.self)
+            guard frames > 0, let piece = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(frames)),
+                  let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(Double(frames) * ratio) + 32) else { return }
+            piece.frameLength = AVAudioFrameCount(frames)
+            for i in 0..<frames { piece.floatChannelData![0][i] = data[i * channels] }
+            var fed = false
+            converter.convert(to: out, error: nil) { _, status in
+                status.pointee = fed ? .noDataNow : .haveData
+                defer { fed = true }
+                return fed ? nil : piece
+            }
+            if out.frameLength > 0 { receive(Array(UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength)))) }
+        })
+        try check(AudioDeviceStart(device, proc))
+    }
+
+    func close() {
+        guard let proc else { return }
+        AudioDeviceStop(device, proc)
+        AudioDeviceDestroyIOProcID(device, proc)
+        self.proc = nil
+    }
+    deinit { close() }
+}
+
 enum AudioDevices {
     struct Device: Identifiable, Hashable { let id: String; let name: String }
 
@@ -232,7 +250,25 @@ enum AudioDevices {
             .devices.map { Device(id: $0.uniqueID, name: $0.localizedName) }
     }
 
-    static func id(forUID uid: String) -> AudioDeviceID? {
+    /// The one with this id if it is connected, otherwise the one the system uses.
+    static func input(preferring uid: String?) -> AudioDeviceID? {
+        if let uid, let device = id(forUID: uid) { return device }
+        return get(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice, AudioDeviceID(0)).flatMap { $0 == 0 ? nil : $0 }
+    }
+
+    static func format(of device: AudioDeviceID) -> AudioStreamBasicDescription? {
+        get(device, kAudioDevicePropertyStreamFormat, AudioStreamBasicDescription(), scope: kAudioObjectPropertyScopeInput)
+    }
+
+    private static func get<T: BitwiseCopyable>(
+        _ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ empty: T, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) -> T? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var value = empty, size = UInt32(MemoryLayout<T>.size)
+        return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : nil
+    }
+
+    private static func id(forUID uid: String) -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
             mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)

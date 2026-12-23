@@ -62,6 +62,13 @@ extension SelfTest {
             await pause(0.2)
             await recorder.stop(session: 50)
         } catch { check("goes on with the next microphone", false, error.localizedDescription) }
+        // Letting go of a microphone too early used to crash now and then.
+        for i in 100..<130 {
+            try? await recorder.start(session: i, deviceUID: devices.first { $0.0.contains("MacBook") }?.1 ?? chosen)
+            await pause(Double(i % 4) * 0.03)
+            await recorder.stop(session: i)
+        }
+        check("opens and closes thirty times", true)
         check("start and stop sounds exist", NSSound(named: "Tink") != nil && NSSound(named: "Pop") != nil)
 
         app.learnDevice()
