@@ -100,16 +100,29 @@ enum TextInserter {
     /// Wakes up accessibility in the frontmost app while the user is still talking, so the
     /// focus check at the end gets an answer.
     static func prepare() {
-        guard AXIsProcessTrusted() else { return }
-        Task { _ = await currentDelivery() }
+        guard AXIsProcessTrusted(), let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        Task { await wake(pid) }
+    }
+
+    /// Electron apps such as VS Code and Slack keep accessibility off until somebody asks for their
+    /// role. Old ones have to be told, which also puts them into screen reader mode until they quit.
+    private static func wake(_ pid: pid_t) async {
+        let app = AXUIElementCreateApplication(pid)
+        for _ in 0..<10 {
+            let focus = focusedElement(pid: pid)
+            if focus.element != nil || focus.isBusy { return }
+            _ = attribute(app, kAXRoleAttribute)
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
 
     static func currentDelivery() async -> Delivery {
         let app = NSWorkspace.shared.frontmostApplication
         var focus = focusedElement(pid: app?.processIdentifier)
         if focus.element == nil, !focus.isBusy, let pid = app?.processIdentifier {
-            // Electron apps keep accessibility off until a client asks for it.
-            AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            // Somebody changed to another app while talking.
+            _ = attribute(AXUIElementCreateApplication(pid), kAXRoleAttribute)
             try? await Task.sleep(for: .milliseconds(120))
             focus = focusedElement(pid: pid)
         }
