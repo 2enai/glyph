@@ -199,3 +199,6 @@
 "解除绑定？" = "Unbind the recorder?";
 "录音豆里的录音可能会被清空，而且找不回来。先确认重要的录音已经导出。" = "This may erase the recordings on the recorder, and they cannot be brought back. Export the ones you need first.";
 "刚才那个键平时要用来打字或配合快捷键，换一个，或者先把它改成 F13 到 F19" = "That key is needed for typing or shortcuts. Take another, or first remap it to F13–F19";
+"清空历史？" = "Clear the history?";
+"全部清空" = "Clear All";
+"清空以后找不回来。" = "This cannot be undone.";

@@ -88,7 +88,7 @@ extension SelfTest {
         check("cancelling the recovery keeps it", phase == .idle && dictation.unfinished?.samples.count ?? 0 >= audio.count)
         await pause(0.3)
         dictation.recover()
-        check("Esc reaches the recovery", dictation.isRecovering)
+        check("Esc reaches the recovery", dictation.isCancellable)
         check("recovering starts at once", phase == .recognizing && !dictation.liveText.isEmpty, "\(phase)")
         await wait(8) { !phase.isBusy }
         check("recovered in full", delivered == [expected] && prefs.history.first?.text == expected, "\(delivered)")
@@ -110,7 +110,6 @@ extension SelfTest {
         dictation.cancel()
         check("noise is not kept", dictation.unfinished == nil && dictation.liveText.isEmpty, dictation.liveText)
         dictation.simulatedAudio = full
-        check("not recovering any more", !dictation.isRecovering)
         // In the middle of a long one, of which the beginning is recognized already.
         delivered = []
         let silence = [Float](repeating: 0, count: 16_000), short = dictation.simulatedAudio

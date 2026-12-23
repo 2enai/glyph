@@ -53,7 +53,9 @@ scripts/selftest.sh typing settings   # some sections
 | Section | Checks |
 | --- | --- |
 | `endurance` | many dictations in a row, cancelling, time limit, changing engines |
-| `hardware` | every microphone, permissions, loading models |
+| `overlap` | the next dictation before the last one is done, Esc in between, and the clipboard |
+| `recorder` | dictating through a soundcore Work recorder, which is simulated |
+| `hardware` | every microphone, permissions, loading models. `GLYPH_MIC=<name>` tests only that one |
 | `typing` | the shortcut in all variants, and nine kinds of focus |
 | `apps` | TextEdit, Terminal, Chrome and VS Code, each with an empty profile |
 | `settings` | every control in the settings window, and the menu bar menu |

@@ -62,4 +62,14 @@ private struct Rig {
         var r = Rig(); r.tap(0, hold: 0.8); r.tap(1.0)
         #expect(r.log.isEmpty)
     }
+    @Test func aSlowPressFinishesToo() {
+        var r = Rig(); r.tap(0); r.tap(0.2); r.tap(5, hold: 0.6)
+        #expect(r.log == [.start, .finish])
+        r = Rig(); r.tap(0); r.tap(0.2); r.tap(5, hold: 1.5)
+        #expect(r.log == [.start])
+    }
+    @Test func touchingAKeyWhileHoldingKeepsRecording() {
+        var r = Rig(); r.tap(0); r.send(.down, 0.2); r.send(.interference, 20); r.send(.up, 25)
+        #expect(r.log == [.start, .finish])
+    }
 }

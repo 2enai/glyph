@@ -27,6 +27,8 @@ final class DictationController {
     @ObservationIgnored let store: ModelStore
     @ObservationIgnored private let prefs: Preferences
     @ObservationIgnored var onPhaseChange: ((Phase) -> Void)?
+    /// What the keys do has changed: `isNextWaiting` or `isCancellable`.
+    @ObservationIgnored var onKeysChange: (() -> Void)?
     /// Replaces the microphone in developer runs.
     @ObservationIgnored var simulatedAudio: [Float]?
     /// Receives the result instead of the frontmost app in developer runs.
@@ -39,6 +41,8 @@ final class DictationController {
     /// Parts of a long recording that are already recognized and tidied.
     @ObservationIgnored private var parts: [(raw: String, text: String)] = []
     @ObservationIgnored private var finishedSamples = 0
+    /// The first words after the last cut, the way they were written in context.
+    @ObservationIgnored private var opening = ""
     /// Where the first of them ended.
     @ObservationIgnored private var firstCut = 0
     @ObservationIgnored private var isRemote = false
@@ -59,8 +63,10 @@ final class DictationController {
         var weight: Int { max(TextNormalizer.wordCount(text), samples.count / 4_000) }
     }
     @ObservationIgnored private var isDelivering = false
-    /// Esc takes back a click on the wrong line of the menu.
-    var isRecovering: Bool { phase.isBusy && recovered == session }
+    /// The shortcut was pressed while the last text was still on its way.
+    @ObservationIgnored private(set) var isNextWaiting = false
+    /// Whether Esc would do anything. Otherwise it belongs to the app in front.
+    var isCancellable: Bool { phase.isBusy && !isDelivering }
     @ObservationIgnored private var recovered = 0
     /// What `recover` is putting back into the recorder.
     @ObservationIgnored private var restoring: [Float]?
@@ -85,6 +91,9 @@ final class DictationController {
         service = SpeechService(store: store)
         memoryWarning.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.freeModels() } }
         memoryWarning.activate()
+        recorder.onLost = { [weak self] lost in
+            Task { @MainActor in if let self, lost == self.session { self.finish() } }
+        }
     }
 
     // MARK: Commands
@@ -101,12 +110,16 @@ final class DictationController {
         }
     }
 
-    func toggle() { phase == .recording ? finish() : start() }
+    func toggle() { phase == .recording || isNextWaiting ? finish() : start() }
 
     /// The text goes to `receiver` when there is one, otherwise to wherever the cursor is.
     /// With `isRemote` the sound comes from the wireless recorder.
     func start(into receiver: ((String) -> Void)? = nil, isRemote: Bool = false) {
-        guard !phase.isBusy else { return }
+        guard !phase.isBusy else {
+            // Begins when the last text is in place. The sound says when to talk.
+            if phase != .recording, receiver == nil, !isRemote { wait(true) }
+            return
+        }
         self.receiver = receiver
         self.isRemote = isRemote
         guard hasModel() else { return }
@@ -115,6 +128,7 @@ final class DictationController {
         liveText = ""
         parts = []
         preview = nil
+        opening = ""
         finishedSamples = 0
         // Without this, stopping before the microphone is up would type the last dictation again.
         recorder.discard()
@@ -158,7 +172,15 @@ final class DictationController {
         return false
     }
 
+    private func wait(_ value: Bool) {
+        guard isNextWaiting != value else { return }
+        isNextWaiting = value
+        onKeysChange?()
+    }
+
     func finish() {
+        // Let go of the key before it even began.
+        wait(false)
         guard phase == .recording else { return }
         let current = session
         set(.recognizing)
@@ -212,7 +234,8 @@ final class DictationController {
 
     func cancel() {
         // The text is on its way to the app already.
-        guard phase.isBusy, !isDelivering else { return }
+        wait(false)
+        guard isCancellable else { return }
         keepUnfinished()
         stopAndDiscard()
         set(.idle)
@@ -225,7 +248,7 @@ final class DictationController {
         // A cough or a click of the keyboard is not worth a line in the menu.
         let last = preview.flatMap { $0.from == finishedSamples ? ($0.text, 0, $0.to - $0.from) : nil }
         let unheard = Array(samples.dropFirst(last?.2 ?? 0))
-        guard !TextNormalizer.stripFillers(liveText).isEmpty || unheard.count >= 16_000 && Loudness.containsSpeech(unheard) else { return }
+        guard !TextNormalizer.stripFillers(liveText).isEmpty || unheard.count >= 16_000 && Loudness.containsSpeech(unheard, frames: 10) else { return }
         let new = Unfinished(samples: samples, parts: parts, preview: last, text: liveText)
         // A few words and Esc again must not push out the minute from before.
         if let unfinished, new.weight < 20, unfinished.weight > 3 * new.weight { return }
@@ -248,6 +271,7 @@ final class DictationController {
         isRemote = false
         parts = unfinished.parts
         preview = unfinished.preview
+        opening = ""
         finishedSamples = 0
         liveText = unfinished.text
         restoring = unfinished.samples
@@ -294,7 +318,7 @@ final class DictationController {
     private func recognizeTail() async throws -> String {
         let tail = recorder.samples(from: finishedSamples)
         if let known = settled(tail, upTo: tail.count) { return known }
-        return try await recognize(tail)
+        return Segmenter.continuing(try await recognize(tail), like: opening)
     }
 
     /// The last preview, if only silence lies between its end and `end`. Then it is the answer.
@@ -327,6 +351,10 @@ final class DictationController {
         if prefs.polish { Task { await service.warmUpPolisher() } }
 
         let segmenter = Segmenter()
+        /// A pause where the recording may be cut, and what was said before it.
+        var pause: (at: Int, text: String)?
+        /// The last one where the sentence went on.
+        var passedOver: (at: Int, text: String)?
         var previewed = 0
         var tidied = ""
         while current == session, phase == .recording {
@@ -336,16 +364,35 @@ final class DictationController {
             guard phase == .recording else { return }
             let pending = recorder.samples(from: finishedSamples)
 
-            if let cut = segmenter.cut(in: pending[...]) {
+            // What it heard since then tells whether a sentence ended at the pause. That is the better
+            // place to cut. From 18 seconds on, any pause will do.
+            let isLong = pending.count >= 18 * 16_000
+            if let open = pause ?? (isLong ? passedOver : nil), let preview, preview.from == finishedSamples, preview.to > finishedSamples + open.at {
+                let seam = Segmenter.seam(after: open.text, in: preview.text)
+                let isClear = seam.map { TextNormalizer.wordCount($0.after) >= 3 } ?? false
+                // It may have changed its mind about the words before the pause.
+                let isLost = seam == nil && preview.to > finishedSamples + open.at + 5 * 16_000
+                if isLost || isClear && (isLong || seam!.isSentenceEnd) {
+                    (pause, passedOver) = (nil, nil)
+                    await cutOff(open.at, as: isLost ? open.text : seam!.before, current)
+                    guard current == session else { return }
+                    opening = isLost ? "" : seam!.after
+                    if !isLost { self.preview = (seam!.after, finishedSamples, preview.to) }
+                    previewed = isLost ? 0 : preview.to - finishedSamples
+                    continue
+                }
+                if isClear { (pause, passedOver) = (nil, open) }
+            }
+            if pause == nil, let cut = segmenter.cut(in: pending[...]), abs(cut - (passedOver?.at ?? -16_000)) > 8_000 {
                 var known = settled(pending, upTo: cut, whileTalking: true)
-                if known == nil { known = try? await recognize(Array(pending[..<cut])) }
-                guard let raw = known, current == session else { return }
-                let text = await tidy(raw)
-                guard current == session else { return }
-                if parts.isEmpty { firstCut = cut }
-                parts.append((raw, text))
-                finishedSamples += cut
-                previewed = 0
+                if known == nil { known = try? await recognize(Array(pending[..<cut]), stop: stopFlag) }
+                guard let known, !stopFlag.isRaised, current == session else { return }
+                let text = Segmenter.continuing(known, like: opening)
+                if TextNormalizer.wordCount(text) > 0 { pause = (cut, text) } else {
+                    // Nobody has said anything yet.
+                    await cutOff(cut, as: "", current)
+                    previewed = 0
+                }
                 continue
             }
             // Somebody stopped talking. Read the last words at once and tidy them, so that the text is
@@ -353,7 +400,7 @@ final class DictationController {
             let isPause = Loudness.hasGoneQuiet(pending), known = settled(pending, upTo: pending.count)
             if isPause, let known, known != tidied {
                 tidied = known
-                _ = await tidy(known)
+                _ = await tidy(Segmenter.join(parts.map(\.raw) + [known]))
                 continue
             }
             if settled(pending, upTo: pending.count, whileTalking: true) != nil {
@@ -374,11 +421,27 @@ final class DictationController {
                     if text.count > liveText.count { liveText = text }
                 }
             }
-            guard let text = try? await recognize(pending, onPartial: grow, stop: stopFlag),
+            guard let heard = try? await recognize(pending, onPartial: grow, stop: stopFlag),
                   !stopFlag.isRaised, current == session else { return }
+            let text = Segmenter.continuing(heard, like: opening)
             preview = (text, finishedSamples, finishedSamples + pending.count)
             liveText = live(text)
+            // Sentences that are complete hardly change any more. Tidy them now, not at the end.
+            let complete = PolishGate.sentences(text).dropLast().joined()
+            if !complete.isEmpty, complete != tidied {
+                tidied = complete
+                _ = await tidy(Segmenter.join(parts.map(\.raw) + [complete]))
+            }
         }
+    }
+
+    /// What was said up to `cut` is done.
+    private func cutOff(_ cut: Int, as raw: String, _ current: Int) async {
+        let text = await tidy(raw)
+        guard current == session else { return }
+        if parts.isEmpty { firstCut = cut }
+        parts.append((raw, text))
+        finishedSamples += cut
     }
 
     private func live(_ tail: String) -> String {
@@ -401,9 +464,12 @@ final class DictationController {
         guard !raw.isEmpty else { fail(L("没听到说话")); return }
         liveText = live(tail)
         if prefs.polish { set(.polishing) }
-        let last = await tidy(tail)
+        // Everything once more: a sentence may go on after a cut, and so may a correction. What was
+        // tidied while talking is not asked again. Only after a recovery that is forgotten.
+        let isRecovered = recovered == current
+        let tidied = await tidy(isRecovered ? tail : raw)
         guard current == session else { return }
-        let text = written(clean(parts.map(\.text) + [last]))
+        let text = written(clean(isRecovered ? parts.map(\.text) + [tidied] : [tidied]))
         guard !text.isEmpty else { fail(L("没听到说话")); return }
         // From here on nothing can get lost any more.
         recorder.discard()
@@ -415,6 +481,7 @@ final class DictationController {
             prefs.remember(text, raw: written(TextNormalizer.normalize(raw, spacing: prefs.spacing)))
         }
         isDelivering = true
+        onKeysChange?()
         defer { isDelivering = false }
         let outcome: TextInserter.Outcome
         if let receiver {
@@ -443,6 +510,8 @@ final class DictationController {
         if hasEnded {
             Task { await service.forget() }
             scheduleUnload()
+            // Not before whoever ended this one is through.
+            if isNextWaiting { Task { if isNextWaiting { wait(false); start() } } }
         }
     }
 

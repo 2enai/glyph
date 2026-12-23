@@ -344,11 +344,68 @@ import Testing
         // Half a minute of thinking, then a short sentence.
         #expect(Loudness.containsSpeech(noise(30, 0.0005) + noise(0.8, 0.1)))
         #expect(!Loudness.containsSpeech(noise(60, 0.002)))
+        // 好的 after thinking for a while.
+        #expect(Loudness.containsSpeech(noise(8, 0.0005) + noise(0.3, 0.05)))
+        // The click of a key.
+        #expect(!Loudness.containsSpeech(noise(8, 0.0005) + noise(0.05, 0.1) + noise(2, 0.0005)))
+        // A whisper, or a microphone turned down.
+        #expect(Loudness.containsSpeech(noise(1, 0.0003) + noise(2, 0.002) + noise(1, 0.0003)))
+    }
+    @Test func whatFollowsAPauseTellsWhatBelongsThere() {
+        func seam(_ a: String, _ b: String) -> Segmenter.Seam? { Segmenter.seam(after: a, in: b) }
+        #expect(seam("我觉得这个方案。", "我觉得这个方案可以先给客户看。") == .init(before: "我觉得这个方案", after: "可以先给客户看。", isSentenceEnd: false))
+        #expect(seam("会改到周五。", "会改到周五。然后你通知一下。") == .init(before: "会改到周五。", after: "然后你通知一下。", isSentenceEnd: true))
+        #expect(seam("会定在周五。", "会定在周五，不对，是周四。") == .init(before: "会定在周五，", after: "不对，是周四。", isSentenceEnd: false))
+        #expect(seam("I think the plan.", "I think the plan should go first.") == .init(before: "I think the plan", after: "should go first.", isSentenceEnd: false))
+        #expect(seam("It works. Ship it.", "It works, ship it. Then call me.") == .init(before: "It works, ship it.", after: "Then call me.", isSentenceEnd: true))
+        // The words before the pause turned out to be others.
+        #expect(seam("我们用克劳德。", "我们用 Claude Code 写。") == nil)
+        #expect(seam("the cat", "the category is wrong") == nil)
+        #expect(seam("一共 3。", "一共 3.5 GB。") == nil)
+        #expect(seam("一共三点。", "一共三点") == .init(before: "一共三点", after: "", isSentenceEnd: false))
+    }
+    @Test func theRestOfASentenceBeginsSmall() {
+        #expect(Segmenter.continuing("Should go to the client.", like: "should go") == "should go to the client.")
+        #expect(Segmenter.continuing("QA 会测。", like: "QA 会测") == "QA 会测。")
+        #expect(Segmenter.continuing("Then we go.", like: "should go") == "Then we go.")
+        #expect(Segmenter.continuing("可以先给客户看。", like: "可以") == "可以先给客户看。")
+        #expect(Segmenter.continuing("Shoulder", like: "should") == "Shoulder")
     }
     @Test func noticesThatSomebodyStopped() {
         let quiet = noise(1, 0.0005), speech = noise(1, 0.1)
         #expect(Loudness.hasGoneQuiet(speech + quiet))
         #expect(!Loudness.hasGoneQuiet(speech + quiet.prefix(3_000)))
         #expect(!Loudness.hasGoneQuiet(quiet) && !Loudness.hasGoneQuiet(quiet + speech) && !Loudness.hasGoneQuiet([]))
+    }
+}
+
+@Suite struct NumbersInTextTests {
+    @Test func rangesStayWhole() {
+        for text in ["大概十到十五分钟就到。", "这个月涨了百分之三到五。", "延迟在一百到两百毫秒之间。", "百分之三点五到四点五", "转化率只有百分之零点几，太低了。", "涨了百分之三点几"] {
+            #expect(TextNormalizer.normalize(text) == text)
+        }
+        #expect(TextNormalizer.normalize("百分之五到百分之十") == "5% 到 10%")
+        #expect(TextNormalizer.normalize("涨了百分之二十三点五") == "涨了 23.5%")
+        #expect(TextNormalizer.normalize("等十五分钟") == "等 15 分钟")
+    }
+    @Test func aModelNumberIsNotASize() {
+        #expect(TextNormalizer.normalize("the MacBook Pro 14 M4 and the top 10 K-pop songs") == "the MacBook Pro 14 M4 and the top 10 K-pop songs")
+        #expect(TextNormalizer.normalize("0.6 B 的模型，8 G 内存") == "0.6B 的模型，8G 内存")
+    }
+    @Test func yesIsNotAHesitation() {
+        #expect(TextNormalizer.stripFillers("Uh-huh, sounds good") == "Uh-huh, sounds good")
+        #expect(TextNormalizer.stripFillers("Um... let me check") == "Let me check")
+        #expect(TextNormalizer.stripFillers("I like, um, tea.") == "I like, tea.")
+    }
+    @Test func theNumberThatCountsTheSameIsReplaced() {
+        func accepts(_ raw: String, _ polished: String) -> Bool { PolishGuard.accepts(raw: raw, polished: polished) }
+        #expect(!accepts("十月五号出发，三个人，不对，六号走。", "十月五号出发，六号走。"))
+        #expect(!accepts("会议改到三点，十个人，不对，四点。", "会议改到三点，四点。"))
+        #expect(accepts("会议改到三点，十个人，不对，四点。", "会议改到四点，十个人。"))
+        #expect(accepts("体温三十八度五，不对，三十九度。", "体温三十九度。"))
+        // Nothing says what it counts: the last one.
+        #expect(accepts("早上三点起床，晚上七点睡觉，不对，八点。", "早上三点起床，晚上八点睡觉。"))
+        #expect(accepts("We have 3 rooms and 20 guests, sorry, 30.", "We have 3 rooms and 30 guests."))
+        #expect(accepts("第一个会两点开始，第二个会三点开始，不对，四点。", "第一个会两点开始，第二个会四点开始。"))
     }
 }

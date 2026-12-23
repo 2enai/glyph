@@ -63,6 +63,7 @@ public enum PolishGuard {
             let isFromBefore = Set(partner[..<correction.marker.lowerBound].compactMap { $0 })
             guard let place = find(Array(a[correction.content]), in: b, over: isFromBefore),
                   correction.marker.contains(where: { !isKept[$0] }),
+                  correction.number.map({ !isKept[$0] }) ?? true,
                   !saysTheSame(correction, a, isKept), !keepsDenial(correction, a, isKept), !losesDenial(correction, a, b, isKept),
                   // Something must be gone. "I'm free on Friday. Sorry, on Monday I'm busy" takes nothing back.
                   (correction.from..<correction.marker.lowerBound).contains(where: { i in

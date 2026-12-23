@@ -1,6 +1,6 @@
 #!/bin/bash
 # Uses the installed Glyph the way a person does and checks what happens. See CONTRIBUTING.md.
-# Usage: scripts/selftest.sh [endurance] [recorder] [hardware] [typing] [apps] [settings] [speed]
+# Usage: scripts/selftest.sh [endurance] [overlap] [recorder] [hardware] [typing] [apps] [settings] [speed]
 # speed only measures, so it runs only when asked for.
 # GLYPH_PICTURES=folder keeps a picture of every settings page.
 set -uo pipefail
@@ -25,7 +25,7 @@ trap finish EXIT
 say -v Tingting -o "$WORK/speech.wav" --data-format=LEF32@16000 "明天下午三点开会"
 
 result=0
-[[ $# -gt 0 ]] || set -- endurance recorder hardware typing apps settings
+[[ $# -gt 0 ]] || set -- endurance overlap recorder hardware typing apps settings
 for section in "$@"; do
     folder=$WORK/$section
     mkdir -p "$folder"
@@ -39,7 +39,7 @@ for section in "$@"; do
     [[ $section == typing ]] && pkill -x -f "/Applications/Glyph.app/Contents/MacOS/Glyph" && sleep 1
 
     # Through `open`, so that macOS applies Glyph's permissions and not the terminal's.
-    background=(); [[ $section == endurance || $section == recorder || $section == hardware || $section == speed ]] && background=(-g)
+    background=(); [[ $section == endurance || $section == overlap || $section == recorder || $section == hardware || $section == speed ]] && background=(-g)
     open -n ${background[@]+"${background[@]}"} "$APP" --args --selftest "$section" "$folder" "$WORK/speech.wav" -AppleLanguages "(zh-Hans)"
     echo "== $section"
     for _ in $(seq 150); do

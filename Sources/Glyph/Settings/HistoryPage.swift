@@ -4,10 +4,16 @@ import SwiftUI
 
 struct HistoryPage: View {
     @Bindable var prefs: Preferences
+    @State private var isClearing = false
 
     var body: some View {
         Sheet(title: Page.history.title) {
-            if !prefs.history.isEmpty { Button("清空") { prefs.history = [] } }
+            if !prefs.history.isEmpty {
+                Button("清空") { isClearing = true }
+                    .confirmationDialog("清空历史？", isPresented: $isClearing) {
+                        Button("全部清空", role: .destructive) { prefs.history = [] }
+                    } message: { Text("清空以后找不回来。") }
+            }
         } content: {
             if prefs.history.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {

@@ -32,6 +32,7 @@ final class AppState {
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var devicePressedAt: Date?
     @ObservationIgnored private var devicePressStarted = false
+    @ObservationIgnored private var deviceFinishedAt = Date.distantPast
     @ObservationIgnored var onPhaseChange: ((DictationController.Phase) -> Void)?
     @ObservationIgnored var onAccessibilityGranted: (() -> Void)?
 
@@ -52,9 +53,10 @@ final class AppState {
         dictation.onPhaseChange = { [weak self] phase in
             guard let self else { return }
             beanDictationChanged(phase)
-            keys.setRecording(phase == .recording, isCancellable: phase == .recording || dictation.isRecovering)
+            updateKeys()
             onPhaseChange?(phase)
         }
+        dictation.onKeysChange = { [weak self] in self?.updateKeys() }
         device.onUnusable = { [weak self] in self?.isKeyTaken = true }
         device.onButton = { [weak self] in self?.deviceButton($0) }
         bean.onEvent = { [weak self] in self?.beanEvent($0) }
@@ -72,15 +74,7 @@ final class AppState {
 
     func startTriggers() {
         keys.setKey(prefs.trigger)
-        if !keys.start() {
-            // The user may grant Accessibility long after closing the window.
-            Task {
-                while !keys.isRunning {
-                    try? await Task.sleep(for: .seconds(2))
-                    refreshPermissions()
-                }
-            }
-        }
+        if !keys.start() { waitForAccess() }
         dictation.preload()
         // Earlier versions took any key, even Command.
         if let old = prefs.device, !ButtonRule.isFree(usagePage: old.usagePage, usage: old.usage) { prefs.device = nil }
@@ -89,7 +83,22 @@ final class AppState {
         deviceNeedsPermission = prefs.device != nil && device.needsPermission
     }
 
+    /// While the next dictation waits for the last one, letting go or a tap takes it back.
+    private func updateKeys() {
+        keys.setRecording(dictation.phase == .recording || dictation.isNextWaiting, isCancellable: dictation.isCancellable)
+    }
+
     func triggerKeyChanged() { keys.setKey(prefs.trigger) }
+
+    /// The user may grant Accessibility long after closing the window.
+    private func waitForAccess() {
+        Task {
+            while !keys.isRunning {
+                try? await Task.sleep(for: .seconds(2))
+                refreshPermissions()
+            }
+        }
+    }
 
     /// Re-reads permissions; cheap enough to call every second while the window is open.
     func refreshPermissions() {
@@ -99,7 +108,11 @@ final class AppState {
         if trusted { keys.start() }
         if trusted != accessibility {
             accessibility = trusted
-            if trusted { onAccessibilityGranted?() }
+            if trusted { onAccessibilityGranted?() } else if keys.isRunning {
+                // What is left of it stays deaf, even when access is granted again.
+                keys.stop()
+                waitForAccess()
+            }
         }
         SystemDictation.refresh()
         let conflict = SystemDictation.usesDoubleControl
@@ -110,11 +123,15 @@ final class AppState {
     private func deviceButton(_ event: DeviceTrigger.Event) {
         switch event {
         case .down:
+            // A double press to finish must not start the next one.
+            guard Date().timeIntervalSince(deviceFinishedAt) >= 0.6 else { devicePressStarted = false; return }
             devicePressedAt = Date()
-            devicePressStarted = dictation.phase != .recording
+            devicePressStarted = dictation.phase != .recording && !dictation.isNextWaiting
+            if !devicePressStarted { deviceFinishedAt = Date() }
             dictation.toggle()
         case .up:
             guard devicePressStarted, let at = devicePressedAt, Date().timeIntervalSince(at) >= 0.5 else { return }
+            deviceFinishedAt = Date()
             dictation.finish()
         }
     }

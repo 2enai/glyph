@@ -15,6 +15,8 @@ struct SpokenCorrection {
     var from: Int
     /// Nothing in the right version says what it replaces: 去了北京，说错了，是上海.
     var isLoose: Bool
+    /// The number that another one takes the place of.
+    var number: Int?
 
     static let fillers = phrases(
         "怎么说呢", "就是说", "你知道", "you know", "i mean", "sort of", "kind of", "那个", "这个", "就是", "然后",
@@ -109,7 +111,14 @@ struct SpokenCorrection {
         guard let head = content.first else { return nil }
 
         var match: Int?
-        if head.hasPrefix("#") { match = left.lastIndex { $0.hasPrefix("#") } } else if !common.contains(head) { match = first(head) }
+        var number: Int?
+        if head.hasPrefix("#") {
+            // 十月五号出发，三个人，不对，六号: the one that counts the same thing, or else the last one.
+            func unit(_ i: Int) -> String? { i + 1 < words.count && !tokens[i].ends ? words[i + 1] : nil }
+            let numbers = left.indices.filter { left[$0].hasPrefix("#") }, wanted = unit(start + subject.count)
+            number = numbers.last { unit($0) == wanted } ?? numbers.last
+            match = number
+        } else if !common.contains(head) { match = first(head) }
         // staging 的 database，sorry，production 的 database: the same thing, only another one.
         if match == nil, let i = content.prefix(4).dropFirst().firstIndex(where: { !common.contains($0) && !pronouns.contains($0) && left.contains($0) }) {
             match = left.lastIndex(of: content[i]).map { max(earliest, $0 - i) }
@@ -123,7 +132,7 @@ struct SpokenCorrection {
         if let match {
             // 我们周五去，不对，我们周一去: the whole clause is said again.
             let from = subject.first.flatMap(first).map { min($0, match) } ?? match
-            return .init(marker: marker, right: start..<end, content: (start + subject.count)..<end, from: from, isLoose: false)
+            return .init(marker: marker, right: start..<end, content: (start + subject.count)..<end, from: from, isLoose: false, number: number)
         }
         let short = right.count <= 4 && subject.isEmpty && !right.contains(where: negations.contains)
         guard isExplicit || short else { return nil }

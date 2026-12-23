@@ -13,7 +13,9 @@ final class KeyTrigger: @unchecked Sendable {
     private var isCancellable = false
     private var keyIsDown = false
     private var tap: CFMachPort?
-    private var thread: Thread?
+    private var runLoop: CFRunLoop?
+    /// Marks the ⌘V that Glyph sends itself. It must not count as typing.
+    static let own: Int64 = 0x676C797068
     private let onAction: @Sendable (TapDetector.Action) -> Void
 
     init(onAction: @escaping @Sendable (TapDetector.Action) -> Void) { self.onAction = onAction }
@@ -28,7 +30,7 @@ final class KeyTrigger: @unchecked Sendable {
     @discardableResult
     func start() -> Bool {
         // A test in the background must not take the Esc that somebody presses in their own app.
-        if SelfTest.isRequested, ["endurance", "hardware"].contains(SelfTest.section) { return true }
+        if SelfTest.isRequested, ["endurance", "overlap", "recorder", "hardware", "speed"].contains(SelfTest.section) { return true }
         guard !isRunning else { return true }
         guard AXIsProcessTrusted() else { return false }
         let types: [CGEventType] = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -46,6 +48,7 @@ final class KeyTrigger: @unchecked Sendable {
         // Its own thread, so a busy main thread can never delay the user's typing.
         let thread = Thread {
             let source = CFMachPortCreateRunLoopSource(nil, port, 0)
+            self.lock.withLock { self.runLoop = CFRunLoopGetCurrent() }
             CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
             CGEvent.tapEnable(tap: port, enable: true)
             CFRunLoopRun()
@@ -53,8 +56,16 @@ final class KeyTrigger: @unchecked Sendable {
         thread.name = "glyph.trigger"
         thread.qualityOfService = .userInteractive
         thread.start()
-        self.thread = thread
         return true
+    }
+
+    func stop() {
+        let (port, loop) = lock.withLock {
+            defer { (tap, runLoop, keyIsDown) = (nil, nil, false) }
+            return (tap, runLoop)
+        }
+        if let port { CFMachPortInvalidate(port) }
+        if let loop { CFRunLoopStop(loop) }
     }
 
     /// Returns true to swallow the event.
@@ -63,6 +74,7 @@ final class KeyTrigger: @unchecked Sendable {
             if let tap = lock.withLock({ tap }) { CGEvent.tapEnable(tap: tap, enable: true) }
             return false
         }
+        if event.getIntegerValueField(.eventSourceUserData) == Self.own { return false }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let (action, swallow) = lock.withLock {
             process(type, code: code, flags: event.flags, now: ProcessInfo.processInfo.systemUptime)

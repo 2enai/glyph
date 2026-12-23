@@ -53,6 +53,44 @@ public struct Segmenter: Sendable {
         return best.map { samples.startIndex + $0 * frame }
     }
 
+    /// How a sentence went on after a pause.
+    public struct Seam: Equatable, Sendable {
+        /// The words up to the pause, with the mark that belongs there, if any.
+        public var before: String
+        public var after: String
+        public var isSentenceEnd: Bool
+    }
+
+    /// The recognizer ends whatever it hears with a full stop, also in the middle of a sentence. Only
+    /// once it has heard on does it know what belongs there. `text` is what it made of the recording
+    /// up to the pause, `later` what it makes of a longer piece. Nil when that begins with other words.
+    public static func seam(after text: String, in later: String) -> Seam? {
+        func isWord(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+        var i = later.startIndex
+        for ch in text where isWord(ch) {
+            while i < later.endIndex, !isWord(later[i]) { i = later.index(after: i) }
+            guard i < later.endIndex, later[i].lowercased() == ch.lowercased() else { return nil }
+            i = later.index(after: i)
+        }
+        // "the cat" is not the beginning of "the category".
+        if i > later.startIndex, i < later.endIndex, later[i].isASCII, isWord(later[i]), later[later.index(before: i)].isASCII { return nil }
+        let marks = later[i...].prefix { "，。！？、；：,.!?;:%％”’」）) ".contains($0) }
+        let after = String(later[marks.endIndex...])
+        // 3 is not the beginning of 3.5 either.
+        if marks == "." || marks == ":", !after.isEmpty { return nil }
+        let isEnd = marks.contains { "。！？!?.".contains($0) }
+        return Seam(before: (later[..<i] + marks).trimmingCharacters(in: .whitespaces), after: after, isSentenceEnd: isEnd)
+    }
+
+    /// A part that starts in the middle of a sentence is recognized as if it were the beginning of
+    /// one: "Should go to the client". `after` has the first word the way it was written in context.
+    public static func continuing(_ text: String, like after: String) -> String {
+        func first(_ s: String) -> Substring { s.prefix { $0.isASCII && ($0.isLetter || $0 == "'") } }
+        let word = first(after)
+        guard !word.isEmpty, first(text).lowercased() == word.lowercased() else { return text }
+        return String(word) + text.dropFirst(word.count)
+    }
+
     /// Joins separately recognized parts: a space only between Latin words.
     public static func join(_ parts: [String]) -> String {
         parts.filter { !$0.isEmpty }.reduce("") { out, part in
@@ -89,12 +127,13 @@ public enum Loudness {
         let end = samples.count - 4_000
         return end > 4_000 && isQuiet(samples[end...], comparedTo: samples[..<end]) && containsSpeech(samples)
     }
-    /// True when the recording holds something louder than its own background.
-    public static func containsSpeech(_ samples: [Float], sampleRate: Int = 16_000) -> Bool {
+    /// True when the recording holds something louder than its own background. A short word is
+    /// enough, however long the silence before it, and so is a soft voice in a quiet room.
+    public static func containsSpeech(_ samples: [Float], sampleRate: Int = 16_000, frames: Int = 4) -> Bool {
         let frame = sampleRate / 20
         let levels = stride(from: 0, to: samples.count - frame, by: frame).map { rms(samples[$0..<($0 + frame)]) }
         guard levels.count >= 4 else { return false }
-        // Half a second is enough, however long the silence before it.
-        return levels.filter { $0 > 0.0025 }.count >= min(10, (levels.count + 19) / 20)
+        let background = levels.sorted()[levels.count / 10]
+        return levels.count { $0 > 0.0025 || $0 > max(0.001, 4 * background) } >= min(frames, (levels.count + 19) / 20)
     }
 }

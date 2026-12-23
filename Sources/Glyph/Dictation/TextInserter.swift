@@ -7,6 +7,14 @@ import GlyphCore
 @MainActor
 enum TextInserter {
     enum Outcome: Equatable { case inserted, copied }
+    /// What was on the clipboard before the last text, until it is back.
+    private static var borrowed: (items: [NSPasteboardItem], change: Int)?
+    /// No app may hold up Glyph for longer than this. Set here, it is the limit for all of them.
+    private static let system: AXUIElement = {
+        let all = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(all, 0.4)
+        return all
+    }()
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
     /// The text field of Glyph itself that is being typed in. It needs no synthetic key presses.
@@ -34,40 +42,47 @@ enum TextInserter {
 
         // Without standing permission, reading the old clipboard would pop up a system alert
         // in the middle of a dictation. Then it is simply replaced.
-        let mayRead = board.accessBehavior == .alwaysAllow
-        let saved = mayRead ? snapshot(board) : nil
-        board.clearContents()
-        let item = NSPasteboardItem()
-        item.setString(text, forType: .string)
-        if saved != nil {
-            // Tells clipboard managers this one is just passing through.
-            item.setData(Data(), forType: transient)
-        }
-        board.writeObjects([item])
-        let ours = board.changeCount
-        pressPaste()
-
-        guard let saved else { return .inserted }
-        Task {
-            // The target app reads the clipboard a moment after the key press.
-            try? await Task.sleep(for: .milliseconds(700))
-            guard board.changeCount == ours else { return }
+        guard board.accessBehavior == .alwaysAllow else {
             board.clearContents()
-            if !saved.isEmpty { board.writeObjects(saved) }
+            board.setString(text, forType: .string)
+            pressPaste()
+            return .inserted
         }
+        lend(text, on: board)
+        pressPaste()
         return .inserted
+    }
+
+    /// Puts the text on the clipboard until the app has taken it, then what was there before.
+    /// A busy app takes it late, and must not get the old content instead.
+    static func lend(_ text: String, on board: NSPasteboard) {
+        let old = borrowed.flatMap { $0.change == board.changeCount ? $0.items : nil } ?? snapshot(board)
+        let promise = TextPromise(text)
+        board.clearContents()
+        board.writeObjects([promise.item(marked: transient)])
+        let ours = board.changeCount
+        borrowed = (old, ours)
+        Task {
+            // Some apps read it more than once.
+            try? await Task.sleep(for: .milliseconds(700))
+            if !promise.wasTaken {
+                for _ in 0..<100 where !promise.wasTaken && board.changeCount == ours { try? await Task.sleep(for: .milliseconds(100)) }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            guard board.changeCount == ours else { return }
+            borrowed = nil
+            board.clearContents()
+            // Nobody took it. A promise is gone when Glyph quits, so leave the text itself.
+            if !promise.wasTaken { board.setString(text, forType: .string) } else if !old.isEmpty { board.writeObjects(old) }
+        }
     }
 
     /// For apps that do not say whether there is a text field. The text is only promised to the
     /// clipboard, so we notice when the app takes it. If nobody does, there was nowhere to type.
     private static func pasteAndWatch(_ text: String, on board: NSPasteboard) async -> Outcome {
         let promise = TextPromise(text)
-        let item = NSPasteboardItem()
-        item.setDataProvider(promise, forTypes: [.string])
-        // Clipboard managers read everything new within milliseconds, unless it is marked like this.
-        item.setData(Data(), forType: transient)
         board.clearContents()
-        board.writeObjects([item])
+        board.writeObjects([promise.item(marked: transient)])
         let ours = board.changeCount
         pressPaste()
         for _ in 0..<60 {
@@ -92,7 +107,7 @@ enum TextInserter {
     static func currentDelivery() async -> Delivery {
         let app = NSWorkspace.shared.frontmostApplication
         var focus = focusedElement(pid: app?.processIdentifier)
-        if focus.element == nil, let pid = app?.processIdentifier {
+        if focus.element == nil, !focus.isBusy, let pid = app?.processIdentifier {
             // Electron apps keep accessibility off until a client asks for it.
             AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
             try? await Task.sleep(for: .milliseconds(120))
@@ -102,18 +117,20 @@ enum TextInserter {
             focus: focus.element.map(describe), bundleID: app?.bundleIdentifier, hasFocusedWindow: focus.hasWindow)
     }
 
-    private static func focusedElement(pid: pid_t?) -> (element: AXUIElement?, hasWindow: Bool) {
-        guard let pid else { return (nil, false) }
+    private static func focusedElement(pid: pid_t?) -> (element: AXUIElement?, hasWindow: Bool, isBusy: Bool) {
+        guard let pid else { return (nil, false, false) }
+        _ = system
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.4)
-        let element = attribute(app, kAXFocusedUIElementAttribute)
-            ?? attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)
-        return (element.map { $0 as! AXUIElement }, attribute(app, kAXFocusedWindowAttribute) != nil)
+        let asked = Date()
+        var element = attribute(app, kAXFocusedUIElementAttribute)
+        // It hangs. Every further question would take as long.
+        if element == nil, Date().timeIntervalSince(asked) > 0.35 { return (nil, true, true) }
+        element = element ?? attribute(system, kAXFocusedUIElementAttribute)
+        return (element.map { $0 as! AXUIElement }, attribute(app, kAXFocusedWindowAttribute) != nil, false)
     }
 
     private static func describe(_ element: AXUIElement) -> FocusSnapshot {
-        AXUIElementSetMessagingTimeout(element, 0.4)
-        return FocusSnapshot(
+        FocusSnapshot(
             role: attribute(element, kAXRoleAttribute) as? String,
             subrole: attribute(element, kAXSubroleAttribute) as? String,
             isValueSettable: isSettable(element, kAXValueAttribute),
@@ -136,6 +153,7 @@ enum TextInserter {
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: down)
             event?.flags = .maskCommand
+            event?.setIntegerValueField(.eventSourceUserData, value: KeyTrigger.own)
             event?.post(tap: .cgSessionEventTap)
         }
     }
@@ -153,6 +171,14 @@ private final class TextPromise: NSObject, NSPasteboardItemDataProvider {
     private let text: String
     private(set) var wasTaken = false
     init(_ text: String) { self.text = text }
+
+    /// Clipboard managers read everything new within milliseconds, unless it is marked.
+    func item(marked mark: NSPasteboard.PasteboardType) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setDataProvider(self, forTypes: [.string])
+        item.setData(Data(), forType: mark)
+        return item
+    }
 
     func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
         wasTaken = true

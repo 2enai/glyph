@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// What the user said is shown as it is, with an icon for what a click does.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        app.refreshPermissions()
         menu.removeAllItems()
         func add(_ title: String, _ icon: NSImage?, _ action: Selector, key: String = "", hint: String? = nil) {
             let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -133,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Whatever is being edited in an open window stays.
     private func showSettings() {
+        app.refreshPermissions()
         guard let window, window.isVisible || window.isMiniaturized else { return showSettings(app.isReady ? .recognition : .start) }
         window.deminiaturize(nil)
         bringWindowForward()

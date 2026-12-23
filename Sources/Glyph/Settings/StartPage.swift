@@ -18,7 +18,10 @@ struct StartPage: View {
                         if trial.isEmpty { Text("你说的话会出现在这里").font(.system(size: 18, weight: .light)).opacity(0.32) }
                     }
                     .frame(maxWidth: 440).padding(.top, 6)
-                if app.isReady { shortcuts.padding(.top, 44) } else { steps.padding(.top, 40) }
+                if app.isReady {
+                    shortcuts.padding(.top, 44)
+                    if app.prefs.polish, !app.installed.contains(ModelSpec.polisher.id) { polisher.padding(.top, 36) }
+                } else { steps.padding(.top, 40) }
             }
             .frame(maxWidth: 520)
             .padding(EdgeInsets(top: 34, leading: 30, bottom: 40, trailing: 44))
@@ -72,6 +75,13 @@ struct StartPage: View {
                 if key != .off { shortcut("按住说话", L("第二下按住，松开完成")) }
                 shortcut("取消", "esc")
             }
+        }
+    }
+
+    /// Not needed to begin with, but tidying is on and does nothing without it.
+    private var polisher: some View {
+        Block {
+            Line("AI 整理", "去掉口头禅和重复，说错改口时只留最后的说法，补标点") { DownloadControl(app: app, spec: .polisher) }
         }
     }
 

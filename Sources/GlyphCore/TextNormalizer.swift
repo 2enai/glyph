@@ -7,7 +7,7 @@ public enum TextNormalizer {
         s = convertNumbers(s)
         if spacing { s = addSpacing(s) }
         // "0.6 B" is a size, not two words. Two-letter units keep their space: 1.5 GB.
-        return replace(s, #"([0-9]) ([BKMGk])(?![A-Za-z])"#) { $0[1] + $0[2] }
+        return replace(s, #"([0-9]) ([BKMGk])(?![A-Za-z0-9-])"#) { $0[1] + $0[2] }
     }
 
     /// Drops hesitation sounds that carry no meaning. A bare "嗯" or "嗯，好的" is an
@@ -17,7 +17,7 @@ public enum TextNormalizer {
         s = replace(s, "(^|[，。！？,.!?] ?)额+[，,、…]+ *") { $0[1] }
         s = replace(s, "(^|[，。！？] ?)[嗯唔]+[，,、… ]*(?=[^，。！？,.!?]{6,})") { $0[1] }
         // "Um, the call" begins with a capital, and so does "The call".
-        s = replace(s, #"(?i)(^|[ ,.?!])((?:(?:um+|uh+|uhm+|erm+)\b[,.]? *)+)(\p{L}?)"#) { $0[1] + ($0[2].first!.isUppercase ? $0[3].uppercased() : $0[3]) }
+        s = replace(s, #"(?i)(^|[ ,.?!])((?:(?:um+|uh+|uhm+|erm+)\b(?![-'’])[,.…]* *)+)(\p{L}?)"#) { $0[1] + ($0[2].first!.isUppercase ? $0[3].uppercased() : $0[3]) }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -69,12 +69,13 @@ public enum TextNormalizer {
         var s = text
         // "1.5 G B" -> "1.5 GB": the recognizer spells out some units.
         s = replace(s, #"(?<![A-Za-z])([GMKT]) B(?![A-Za-z])"#) { "\($0[1])B" }
-        s = replace(s, "百分之([\(han)]++)(?!几)(?:点([零〇一二三四五六七八九]+))?") { g in
+        // 百分之三到五 and 百分之零点几 stay whole.
+        s = replace(s, "百分之([\(han)]++)(?!点?几)(?:点([零〇一二三四五六七八九]++))?+(?![到至、](?!百分之)[\(han)])") { g in
             guard let n = number(g[1], g[2]) else { return g[0] }
             return n + "%"
         }
-        // 几十分钟 and 一万五千美元 are not 10 and 5000.
-        s = replace(s, "(?<![几数点万亿\(han)])([\(han)]+)(?:点([零〇一二三四五六七八九]+))?(\\s*)(?=(?:\(units))(?![A-Za-z]))") { g in
+        // 几十分钟 and 一万五千美元 are not 10 and 5000, and 十到十五分钟 is not 十到 15.
+        s = replace(s, "(?<![几数点万亿\(han)]|[\(han)][到至、乘])([\(han)]+)(?:点([零〇一二三四五六七八九]+))?(\\s*)(?=(?:\(units))(?![A-Za-z]))") { g in
             // 一秒/一倍 read naturally as they are; 十几, 几百 are not numbers.
             if g[2].isEmpty, g[1].count == 1, g[1] != "十" { return g[0] }
             guard let n = number(g[1], g[2]) else { return g[0] }

@@ -19,6 +19,8 @@ public struct TapDetector: Sendable {
 
     /// Longest press that still counts as a tap.
     public var maxTapDuration: TimeInterval = 0.35
+    /// The same while recording. There is nothing to mix it up with, and nobody should have to press twice.
+    public var maxFinishDuration: TimeInterval = 0.8
     /// Longest pause between the two taps.
     public var maxGap: TimeInterval = 0.35
     /// Holding the second press at least this long turns it into push-to-talk.
@@ -62,7 +64,7 @@ public struct TapDetector: Sendable {
                 ignoreUntil = time + cooldown
                 return .finish
             }
-            guard clean, held <= maxTapDuration else { return nil }
+            guard clean, held <= (isRecording ? maxFinishDuration : maxTapDuration) else { return nil }
             if isRecording {
                 ignoreUntil = time + cooldown
                 return .finish
@@ -72,7 +74,9 @@ public struct TapDetector: Sendable {
 
         case .interference:
             lastTapAt = nil
-            guard downAt != nil else { return nil }
+            guard let downAt else { return nil }
+            // Push-to-talk by now. Touching a key must not throw away what was said.
+            if startedByThisPress, isRecording, time - downAt >= holdThreshold { return nil }
             let wasClean = pressIsClean
             pressIsClean = false
             // Ctrl, Ctrl+C: the second press was the start of a shortcut, not a trigger.

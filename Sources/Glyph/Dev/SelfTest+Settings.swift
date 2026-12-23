@@ -315,6 +315,9 @@ extension SelfTest {
         await click(nodes().last { $0.role == "AXButton" && $0.label.contains("复制") }, "copy button")
         check("history: copy", board.string(forType: .string) == "第二条", board.string(forType: .string) ?? "-")
         await click(find("AXButton", "清空"), "clear button")
+        check("history: asks first", prefs.history.count == 2)
+        if let button = find("AXButton", "全部清空") { AXUIElementPerformAction(button.element, kAXPressAction as CFString) } else { missing("clear all button") }
+        await pause(0.4)
         check("history: clear", prefs.history.isEmpty)
 
         func type(_ text: String) async {
