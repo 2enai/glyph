@@ -39,6 +39,11 @@ final class DictationController {
     /// Parts of a long recording that are already recognized and tidied.
     @ObservationIgnored private var parts: [(raw: String, text: String)] = []
     @ObservationIgnored private var finishedSamples = 0
+    /// Where the first of them ended.
+    @ObservationIgnored private var firstCut = 0
+    @ObservationIgnored private var isRemote = false
+    /// Brings what the wireless recorder heard before its first sound arrived.
+    @ObservationIgnored var fetchBeginning: () async -> [Float] = { [] }
     /// The newest live text and the samples it covers.
     @ObservationIgnored private var preview: (text: String, from: Int, to: Int)?
     /// Between two looks at the recording.
@@ -103,6 +108,7 @@ final class DictationController {
     func start(into receiver: ((String) -> Void)? = nil, isRemote: Bool = false) {
         guard !phase.isBusy else { return }
         self.receiver = receiver
+        self.isRemote = isRemote
         guard hasModel() else { return }
         session += 1
         let current = session
@@ -168,8 +174,28 @@ final class DictationController {
             if prefs.sounds { Sounds.stop.play() }
             await listenTask?.value
             guard current == session else { return }
+            if isRemote { await addBeginning(current) }
+            guard current == session else { return }
             await conclude(current)
         }
+    }
+
+    /// Whoever talks as soon as the button is down is half a word ahead of the wireless recorder.
+    /// Waiting for that half is worth it only then.
+    private func addBeginning(_ current: Int) async {
+        guard Loudness.beginsMidway(recorder.samples(from: 0)) else { return }
+        let beginning = await fetchBeginning()
+        guard current == session, !beginning.isEmpty else { return }
+        recorder.prepend(beginning)
+        if parts.isEmpty {
+            preview = nil
+            return
+        }
+        finishedSamples += beginning.count
+        preview = preview.map { ($0.text, $0.from + beginning.count, $0.to + beginning.count) }
+        guard let raw = try? await recognize(recorder.samples(from: 0, to: firstCut + beginning.count)), current == session else { return }
+        let text = await tidy(raw)
+        if current == session { parts[0] = (raw, text) }
     }
 
     private func conclude(_ current: Int) async {
@@ -219,6 +245,7 @@ final class DictationController {
         session += 1
         let current = session
         receiver = nil
+        isRemote = false
         parts = unfinished.parts
         preview = unfinished.preview
         finishedSamples = 0
@@ -315,6 +342,7 @@ final class DictationController {
                 guard let raw = known, current == session else { return }
                 let text = await tidy(raw)
                 guard current == session else { return }
+                if parts.isEmpty { firstCut = cut }
                 parts.append((raw, text))
                 finishedSamples += cut
                 previewed = 0

@@ -66,6 +66,9 @@ final class AudioRecorder: @unchecked Sendable {
         if count == 0, queue.sync(execute: { self.isRemote && self.session == session }) { throw Failure.silentRecorder }
     }
 
+    /// Puts what came late in front of the rest.
+    func prepend(_ chunk: [Float]) { lock.withLock { samples = chunk + samples } }
+
     func receive(_ chunk: [Float]) {
         queue.async { if self.isRemote { self.lock.withLock { self.samples += chunk } } }
     }

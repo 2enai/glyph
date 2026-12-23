@@ -62,6 +62,35 @@ extension SelfTest {
         await wait(6) { phase != .recording }
         check("a silent recorder is reported", phase == .failed(L("录音豆没有传来声音")), "\(phase)")
 
+        // Talking at once: the first half second arrives only when asked for.
+        let voice = Array(audio.drop { abs($0) < 0.02 }), late = 24 * 320
+        var asked = 0
+        func talkAtOnce(_ words: [Float]) async {
+            press()
+            for start in stride(from: late, to: words.count, by: 960) {
+                app.bean.onEvent(.sound(Array(words[start..<min(start + 960, words.count)])))
+                await pause(0.055)
+            }
+            pressAgain()
+            await wait(20) { !phase.isBusy }
+        }
+        let real = dictation.fetchBeginning
+        delivered = []
+        dictation.fetchBeginning = { asked += 1; return [] }
+        await talkAtOnce(voice)
+        note("     without the beginning: \(delivered)")
+        dictation.fetchBeginning = { asked += 1; await pause(0.6); return Array(voice[..<late]) }
+        await talkAtOnce(voice)
+        check("the beginning is put back", asked == 2 && delivered.count == 2 && delivered.last == expected, "\(asked) \(delivered)")
+        delivered = []
+        await talkAtOnce([Float](repeating: 0, count: late + 8_000) + voice)
+        check("whoever waits is not kept waiting", asked == 2 && delivered == [expected], "\(asked) \(delivered)")
+        let silence = [Float](repeating: 0, count: 16_000)
+        delivered = []
+        await talkAtOnce((0..<9).reduce(voice) { all, _ in all + silence + voice })
+        check("a long one gets its beginning back too", asked == 3 && delivered.first?.hasPrefix(expected.dropLast()) == true, "\(asked) \(delivered)")
+        dictation.fetchBeginning = real
+
         dictation.simulatedAudio = audio
         dictation.start()
         await pause(0.5)

@@ -64,6 +64,12 @@ public struct Segmenter: Sendable {
 }
 
 public enum Loudness {
+    /// Whether somebody is talking right from the first moment, and may have begun before it.
+    public static func beginsMidway(_ samples: [Float]) -> Bool {
+        let first = samples.prefix(3_200)
+        return first.count == 3_200 && !isQuiet(first, comparedTo: samples[...])
+    }
+
     public static func rms(_ samples: ArraySlice<Float>) -> Float {
         guard !samples.isEmpty else { return 0 }
         return (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()

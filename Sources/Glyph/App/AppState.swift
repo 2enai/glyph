@@ -58,6 +58,7 @@ final class AppState {
         device.onUnusable = { [weak self] in self?.isKeyTaken = true }
         device.onButton = { [weak self] in self?.deviceButton($0) }
         bean.onEvent = { [weak self] in self?.beanEvent($0) }
+        dictation.fetchBeginning = { [weak self] in await self?.bean.fetchBeginning() ?? [] }
         bean.onRecord = { [weak self] in self?.prefs.bean = $0 }
     }
 

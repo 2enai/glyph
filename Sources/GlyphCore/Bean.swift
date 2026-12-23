@@ -41,6 +41,8 @@ public enum Bean {
     public static let stopRecording = command(0x18, 0x82, [0])
     /// Send what is being recorded as it is spoken, from now on.
     static let release = command(0x0B, 0x87, [0])
+    /// Send a finished recording from its beginning.
+    static func fetch(_ recording: UInt32) -> Data { command(0x1A, 0x07, little(0) + little(recording) + [0]) }
     static func listen(to recording: UInt32) -> Data { command(0x1A, 0x07, little(0) + little(recording) + [1]) }
 
     /// Notifications cut and join frames as they like.
@@ -175,7 +177,11 @@ public enum Bean {
     /// Opens the live sound of one recording: Opus packets of 20 ms, 48 kHz, mono.
     public struct Sound {
         static let magic = Data("soundcored3200".utf8)
+        /// How each of its Opus packets begins: 20 ms, mono.
+        static let opusMark: UInt8 = 0xBC
         public let recording: UInt32
+        /// Sound of now, not of a finished recording.
+        public let isLive: Bool
         private let key: Data, nonce: Data
         private var last: UInt32?
         /// Where in the recording the first packet was. What came before was not sent.
@@ -189,16 +195,21 @@ public enum Bean {
             let opened = try cipher(Data(b[24..<70]), key: sessionKey, iv: Data(b[70..<86]))
             guard opened.starts(with: Self.magic) else { throw Failure.wrongKey }
             self.recording = recording
+            isLive = frame.number(at: 4) == .max
             key = opened.dropFirst(Self.magic.count)
             nonce = Data(b[8..<20])
         }
 
         /// Units of 166 bytes: number, flags, 160 bytes of sound, padding that the last one may lack.
-        public mutating func packets(in frame: Frame) throws -> [Data] {
+        /// With `isMixed` another recording is on its way too. Nothing but the key tells them apart.
+        public mutating func packets(in frame: Frame, isMixed: Bool = false) throws -> [Data] {
             guard !frame.body.isEmpty, [0, 165].contains(frame.body.count % 166) else { throw Failure.malformed }
             var packets: [Data] = []
             for start in stride(from: 0, to: frame.body.count, by: 166) {
                 let number = frame.number(at: start)!
+                let iv = nonce + Data(little(number &* 10).reversed())
+                let sound = try cipher(Data(frame.body[(start + 5)..<(start + 165)]), key: key, iv: iv)
+                if isMixed, sound.first != Self.opusMark { continue }
                 if let last {
                     guard number > last else { continue }
                     // A long gap is a jump in the numbering, not that much silence.
@@ -208,8 +219,6 @@ public enum Bean {
                 }
                 if firstPacket == nil { firstPacket = number }
                 last = number
-                let iv = nonce + Data(little(number &* 10).reversed())
-                let sound = try cipher(Data(frame.body[(start + 5)..<(start + 165)]), key: key, iv: iv)
                 packets.append(sound.prefix(1 + (sound.lastIndex { $0 != 0 } ?? 0)))
             }
             return packets

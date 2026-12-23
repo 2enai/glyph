@@ -13,6 +13,11 @@ private final class FakeBean {
     private let pair = P256.KeyAgreement.PrivateKey()
     private var session = Data()
     private let fileKey = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+    /// Finished recordings are sent with a key of their own.
+    private let oldKey = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+    var saved: [Data] = []
+    var fetched: [UInt8]?
+    var isDeaf = false
     private let nonce = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
     private var claim: [UInt8] = []
 
@@ -31,6 +36,7 @@ private final class FakeBean {
     }
 
     func hear(_ data: Data) throws {
+        if isDeaf { return }
         let b = [UInt8](data)
         #expect(b.starts(with: [0x08, 0xEE, 0, 0, 0]) && Int(b[7]) | Int(b[8]) << 8 == b.count && b.dropLast().reduce(0, &+) == b.last)
         let body = Array(b[9..<(b.count - 1)])
@@ -60,8 +66,10 @@ private final class FakeBean {
             claim = body
             say(0x0B, 0x87, [])
         case (0x1A, 0x07):
-            let wrapped = try Bean.cipher(Data("soundcored3200".utf8) + fileKey, key: session, iv: nonce)
-            say(0x1A, 0x07, Array(body[4..<8]) + [255, 255, 255, 255] + nonce + wrapped + nonce + [0])
+            let isLive = body[8] == 1
+            let wrapped = try Bean.cipher(Data("soundcored3200".utf8) + (isLive ? fileKey : oldKey), key: session, iv: nonce)
+            say(0x1A, 0x07, Array(body[4..<8]) + (isLive ? [255, 255, 255, 255] : Bean.little(UInt32(saved.count * 166))) + nonce + wrapped + nonce + [0])
+            if !isLive { fetched = Array(body[4..<8]) }
         default: break
         }
     }
@@ -73,9 +81,9 @@ private final class FakeBean {
         say(0x0B, 0x88, [1, 65] + pair.publicKey.x963Representation + [32] + secret)
     }
 
-    func unit(_ number: UInt32, _ packet: Data) throws -> [UInt8] {
+    func unit(_ number: UInt32, _ packet: Data, isOld: Bool = false) throws -> [UInt8] {
         let iv = nonce.prefix(12) + Data(Bean.little(number * 10).reversed())
-        return try Bean.little(number) + [0] + Bean.cipher(packet + Data(count: 160 - packet.count), key: fileKey, iv: Data(iv)) + [0]
+        return try Bean.little(number) + [0] + Bean.cipher(packet + Data(count: 160 - packet.count), key: isOld ? oldKey : fileKey, iv: Data(iv)) + [0]
     }
 }
 
@@ -153,6 +161,69 @@ private final class FakeBean {
         #expect(try talk(mac, bean) == [.stopping, .sound([packets[4]]), .ended])
         // It never tells the recorder to stop or to delete anything.
         #expect(!bean.received.contains { $0.type == 0x18 || $0.id == 0x10 })
+    }
+
+    /// A recording of 40 packets, of which the first 24 were not sent live.
+    private func recorded() throws -> (BeanConversation, FakeBean) {
+        let bean = FakeBean(needsOwner: false)
+        let (mac, _) = try connect(bean)
+        bean.saved = (0..<40).map { Data([Bean.Sound.opusMark, UInt8($0 + 1)]) }
+        bean.say(0x1A, 0x06, Bean.little(7))
+        try talk(mac, bean)
+        for i in 24..<40 { bean.say(0x1A, 0x08, try bean.unit(UInt32(i), bean.saved[i])) }
+        bean.say(0x18, 0x82, [0])
+        bean.say(0x1A, 0x0A, [0, 0, 0, 0, 0] + Bean.little(7))
+        #expect(try talk(mac, bean).last == .ended)
+        return (mac, bean)
+    }
+
+    @Test func whatCameBeforeTheFirstSoundCanBeFetched() throws {
+        let (mac, bean) = try recorded()
+        #expect(mac.fetchBeginning())
+        #expect(bean.fetched == Bean.little(7))
+        // Once it has answered, it cannot be asked again before it is through.
+        #expect(try talk(mac, bean) == [])
+        #expect(!mac.fetchBeginning())
+        for i in 0..<40 { bean.say(0x1A, 0x08, try bean.unit(UInt32(i), bean.saved[i], isOld: true)) }
+        bean.say(0x1A, 0x0A, [0, 0, 0, 0, 0] + Bean.little(7))
+        // Only what was missing, once, although the recorder sends everything.
+        #expect(try talk(mac, bean) == [.beginning(Array(bean.saved[..<24]))])
+    }
+
+    @Test func aNewRecordingWhileTheOldOneIsStillBeingSent() throws {
+        let (mac, bean) = try recorded()
+        #expect(mac.fetchBeginning())
+        for i in 0..<30 { bean.say(0x1A, 0x08, try bean.unit(UInt32(i), bean.saved[i], isOld: true)) }
+        #expect(try talk(mac, bean) == [.beginning(Array(bean.saved[..<24]))])
+        bean.say(0x1A, 0x06, Bean.little(8))
+        #expect(try talk(mac, bean) == [.started])
+        let words = (0..<8).map { Data([Bean.Sound.opusMark, 100, UInt8($0 + 1)]) }
+        for i in 0..<8 {
+            bean.say(0x1A, 0x08, try bean.unit(UInt32(30 + i), bean.saved[30 + i], isOld: true))
+            bean.say(0x1A, 0x08, try bean.unit(UInt32(24 + i), words[i]))
+        }
+        bean.say(0x1A, 0x0A, [0, 0, 0, 0, 0] + Bean.little(7))
+        // The end of the old one is not the end of the new one.
+        #expect(try talk(mac, bean) == words.map { .sound([$0]) })
+        bean.say(0x18, 0x82, [0])
+        bean.say(0x1A, 0x0A, [0, 0, 0, 0, 0] + Bean.little(8))
+        #expect(try talk(mac, bean) == [.stopping, .ended])
+    }
+
+    @Test func aRequestWithoutAnAnswerDoesNotBlockTheNext() throws {
+        let (mac, bean) = try recorded()
+        bean.isDeaf = true
+        #expect(mac.fetchBeginning())
+        bean.isDeaf = false
+        #expect(mac.fetchBeginning())
+        for i in 0..<40 { bean.say(0x1A, 0x08, try bean.unit(UInt32(i), bean.saved[i], isOld: true)) }
+        #expect(try talk(mac, bean) == [.beginning(Array(bean.saved[..<24]))])
+    }
+
+    @Test func nothingToFetchWhenItAllArrived() throws {
+        let bean = FakeBean(needsOwner: false)
+        let (mac, _) = try connect(bean)
+        #expect(!mac.fetchBeginning())
     }
 
     @Test func nobodyListensAfterCancelling() throws {

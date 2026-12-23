@@ -42,6 +42,10 @@ final class BeanLink: NSObject {
     @ObservationIgnored private var peripheral: CBPeripheral?
     @ObservationIgnored private var isOwned: Bool?
     @ObservationIgnored private var writer: CBCharacteristic?
+    @ObservationIgnored private var beginning: [Data]?
+    /// When something was last asked of it, for the log.
+    @ObservationIgnored private var askedAt = Date()
+    @ObservationIgnored private var hasSound = false
     @ObservationIgnored private var conversation: BeanConversation?
     @ObservationIgnored private var reader: OpusReader?
     @ObservationIgnored private var timer: Task<Void, Never>?
@@ -89,6 +93,21 @@ final class BeanLink: NSObject {
 
     /// Puts the interface into a given state for `--shots`.
     func stage(_ state: State, _ info: Bean.Info? = nil) { (self.state, self.info) = (state, info) }
+
+    /// What was said before the first sound arrived, from the recording that just ended. Empty when
+    /// it does not come in time.
+    func fetchBeginning() async -> [Float] {
+        // Ended on the keyboard, the recorder hears of it only now. It also has to finish the recording.
+        for _ in 0..<25 where isRecording || conversation?.sound != nil { try? await Task.sleep(for: .milliseconds(20)) }
+        beginning = nil
+        askedAt = Date()
+        guard state == .ready, conversation?.fetchBeginning() == true else { return [] }
+        for _ in 0..<75 where beginning == nil && state == .ready { try? await Task.sleep(for: .milliseconds(20)) }
+        Self.log.notice("beginning: \(self.beginning?.count ?? 0) packets after \(self.sinceAsked) ms")
+        return beginning.flatMap { OpusReader()?.samples(from: $0) } ?? []
+    }
+
+    private var sinceAsked: Int { Int(Date().timeIntervalSince(askedAt) * 1000) }
 
     // MARK: Finding it
 
@@ -193,6 +212,11 @@ final class BeanLink: NSObject {
                 peripheral.writeValue(data, for: writer, type: .withResponse)
             }
         }
+        // What kind of thing was said and when, never what.
+        conversation.onFrame = { frame in
+            guard ![0x08, 0x12].contains(frame.id) else { return }
+            Self.log.notice("frame \(String(format: "%02X/%02X", Int(frame.type), Int(frame.id)), privacy: .public), \(frame.body.count) bytes")
+        }
         self.conversation = conversation
         conversation.begin()
     }
@@ -239,15 +263,23 @@ final class BeanLink: NSObject {
         case .started:
             Self.log.notice("started")
             finished()
+            askedAt = Date()
+            hasSound = false
             reader = OpusReader()
             onEvent(.started)
         case .sound(let packets):
+            if sinceAsked < 10_000, let first = conversation?.sound?.firstPacket, !hasSound {
+                hasSound = true
+                Self.log.notice("first sound after \(self.sinceAsked) ms, packet \(first)")
+            }
             if let samples = reader?.samples(from: packets) { onEvent(.sound(samples)) }
         case .stopping:
             if let sound = conversation?.sound {
                 Self.log.notice("stopping, first packet \(sound.firstPacket ?? 0), missing \(sound.missing)")
             }
             after(0.3) { $0.finished() }
+        case .beginning(let packets):
+            beginning = packets
         case .ended:
             finished()
         }
