@@ -124,6 +124,7 @@ enum SystemPane {
     }()
     static var accessibility: String { chinese ? L("辅助功能") : L("辅助功能 (Accessibility)") }
     static var inputMonitoring: String { chinese ? L("输入监控") : L("输入监控 (Input Monitoring)") }
+    static var bluetooth: String { chinese ? L("蓝牙") : L("蓝牙 (Bluetooth)") }
     static var dictation: String { chinese ? L("键盘 > 听写") : L("键盘 > 听写 (Keyboard > Dictation)") }
 }
 

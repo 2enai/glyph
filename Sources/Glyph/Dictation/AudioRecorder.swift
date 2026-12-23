@@ -5,11 +5,12 @@ import GlyphCore
 /// Captures the microphone as mono 16 kHz float samples.
 final class AudioRecorder: @unchecked Sendable {
     enum Failure: LocalizedError {
-        case noInput, start(String)
+        case noInput, start(String), silentRecorder
         var errorDescription: String? {
             switch self {
             case .noInput: L("没有找到可用的麦克风")
             case .start(let why): L("麦克风打不开：\(why)")
+            case .silentRecorder: L("录音豆没有传来声音")
             }
         }
     }
@@ -26,6 +27,8 @@ final class AudioRecorder: @unchecked Sendable {
     private var deviceUID: String?
     private var feed: Task<Void, Never>?
     private var session = 0
+    /// Whether the sound comes from the wireless recorder.
+    private var isRemote = false
 
     var count: Int { lock.withLock { samples.count } }
     func samples(from start: Int, to end: Int? = nil) -> [Float] {
@@ -45,6 +48,26 @@ final class AudioRecorder: @unchecked Sendable {
                 c.resume(with: Result { try self.startEngine() })
             }
         }
+    }
+
+    /// Takes what `receive` brings instead of the microphone, and waits for the first of it.
+    func startRemote(session: Int) async throws {
+        let isCurrent = await withCheckedContinuation { c in
+            queue.async {
+                let isCurrent = self.begin(session)
+                self.isRemote = isCurrent
+                c.resume(returning: isCurrent)
+            }
+        }
+        guard isCurrent else { throw CancellationError() }
+        for _ in 0..<200 where count == 0 && queue.sync(execute: { self.isRemote && self.session == session }) {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        if count == 0, queue.sync(execute: { self.isRemote && self.session == session }) { throw Failure.silentRecorder }
+    }
+
+    func receive(_ chunk: [Float]) {
+        queue.async { if self.isRemote { self.lock.withLock { self.samples += chunk } } }
     }
 
     /// Keeps what was recorded until `discard()`.
@@ -110,6 +133,7 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     private func stopEngine() {
+        isRemote = false
         feed?.cancel()
         feed = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }

@@ -1,2 +1,3 @@
 "NSMicrophoneUsageDescription" = "Turns what you say into text. Audio stays in memory and is dropped once recognized.";
 "NSSpeechRecognitionUsageDescription" = "Used when you choose Apple as the recognition engine.";
+"NSBluetoothAlwaysUsageDescription" = "Listens to your soundcore Work recorder when you connect one.";

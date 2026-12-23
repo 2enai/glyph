@@ -99,7 +99,8 @@ final class DictationController {
     func toggle() { phase == .recording ? finish() : start() }
 
     /// The text goes to `receiver` when there is one, otherwise to wherever the cursor is.
-    func start(into receiver: ((String) -> Void)? = nil) {
+    /// With `isRemote` the sound comes from the wireless recorder.
+    func start(into receiver: ((String) -> Void)? = nil, isRemote: Bool = false) {
         guard !phase.isBusy else { return }
         self.receiver = receiver
         guard hasModel() else { return }
@@ -125,6 +126,9 @@ final class DictationController {
             do {
                 if let simulatedAudio {
                     recorder.startSimulated(session: current, simulatedAudio)
+                } else if isRemote {
+                    TextInserter.prepare()
+                    try await recorder.startRemote(session: current)
                 } else {
                     guard await AVCaptureDevice.requestAccess(for: .audio) else {
                         throw Problem(L("没有麦克风权限，打开 Glyph 设置授权"))

@@ -15,6 +15,8 @@ Glyph builds on the following work. Nothing here is part of this repository exce
 | [EventSource](https://github.com/mattt/EventSource) | used by swift-huggingface | MIT, Copyright 2025 Mattt |
 | [yyjson](https://github.com/ibireme/yyjson) | used by swift-transformers | MIT, Copyright (c) 2020 YaoYuan |
 
+How the soundcore Work recorder talks was worked out by [tacshi/Soundcore](https://github.com/tacshi/Soundcore) (MIT), [OpenBean](https://github.com/imraywang/openbean) (Apache 2.0) and [BeanMic](https://github.com/mas-works/BeanMic) (MIT). The code in `Sources/GlyphCore` that speaks to it was written for Glyph, with their notes and code as the reference. Glyph has no connection with Anker or Feishu.
+
 ### mlx-audio-swift
 
 MIT License

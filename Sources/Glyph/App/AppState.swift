@@ -24,6 +24,9 @@ final class AppState {
 
     @ObservationIgnored private var keys: KeyTrigger!
     @ObservationIgnored let device = DeviceTrigger()
+    let bean = BeanLink()
+    /// The dictation that the recorder brings the sound for.
+    @ObservationIgnored private var isBeanDictation = false
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var devicePressedAt: Date?
     @ObservationIgnored private var devicePressStarted = false
@@ -46,10 +49,13 @@ final class AppState {
         }
         dictation.onPhaseChange = { [weak self] phase in
             guard let self else { return }
+            beanDictationChanged(phase)
             keys.setRecording(phase == .recording, isCancellable: phase == .recording || dictation.isRecovering)
             onPhaseChange?(phase)
         }
         device.onButton = { [weak self] in self?.deviceButton($0) }
+        bean.onEvent = { [weak self] in self?.beanEvent($0) }
+        bean.onRecord = { [weak self] in self?.prefs.bean = $0 }
     }
 
     /// Everything the user still has to do before the shortcut works.
@@ -73,6 +79,7 @@ final class AppState {
         }
         dictation.preload()
         device.bind(prefs.device)
+        bean.resume(prefs.bean)
         deviceNeedsPermission = prefs.device != nil && device.needsPermission
     }
 
@@ -104,6 +111,31 @@ final class AppState {
             guard devicePressStarted, let at = devicePressedAt, Date().timeIntervalSince(at) >= 0.5 else { return }
             dictation.finish()
         }
+    }
+
+    /// Its button starts and stops a recording of its own. The dictation follows along.
+    private func beanEvent(_ event: BeanLink.Event) {
+        switch event {
+        case .started:
+            guard !dictation.phase.isBusy else { return bean.ignore() }
+            isBeanDictation = true
+            dictation.start(isRemote: true)
+        case .sound(let samples):
+            if isBeanDictation { dictation.recorder.receive(samples) }
+        case .stopped, .lost:
+            if isBeanDictation { dictation.finish() }
+        }
+    }
+
+    private func beanDictationChanged(_ phase: DictationController.Phase) {
+        guard isBeanDictation, phase != .recording else { return }
+        isBeanDictation = false
+        guard bean.isRecording else { return }
+        // Finished on the keyboard: the recorder is done as well. After Esc, an error or the time
+        // limit it goes on, because it may be recording a meeting.
+        let isAtLimit = Date().timeIntervalSince(dictation.startedAt) > dictation.maxDuration - 1
+        if phase == .recognizing, !isAtLimit { bean.stopRecording() }
+        bean.ignore()
     }
 
     func learnDevice() {

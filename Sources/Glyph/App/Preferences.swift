@@ -97,6 +97,7 @@ final class Preferences {
     var vocabulary: [String] { didSet { save(vocabulary, "vocabulary") } }
     var corrections: [Correction] { didSet { save(corrections, "corrections") } }
     var device: DeviceBinding? { didSet { save(device, "device") } }
+    var bean: BeanRecord? { didSet { save(bean, "bean") } }
     var downloadSource: DownloadSource { didSet { save(downloadSource, "downloadSource") } }
     var history: [HistoryItem] { didSet { save(history, "history") } }
 
@@ -128,6 +129,7 @@ final class Preferences {
         vocabulary = load("vocabulary", Self.starterVocabulary)
         corrections = load("corrections", [])
         device = load("device", nil)
+        bean = load("bean", nil)
         downloadSource = load("downloadSource", .automatic)
         history = load("history", [])
         Language.current = interface

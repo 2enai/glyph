@@ -12,7 +12,7 @@ enum DevTools {
         setvbuf(stdout, nil, _IOLBF, 0)
         switch args[1] {
         case "--icon": icon(to: args[2]); exit(0)
-        case "--shots": Task { await shots(to: args[2]); exit(0) }
+        case "--shots": Task { await args.count > 3 && args[3] == "recorder" ? recorderShots(to: args[2]) : shots(to: args[2]); exit(0) }
         case "--target": TestTarget.run(folder: args[2])
         case "--install": Task { await install(Array(args.dropFirst(2))); exit(0) }
         case "--simulate": Task { await simulate(Array(args.dropFirst(2))); exit(0) }
@@ -209,6 +209,25 @@ enum DevTools {
             window.close()
         } }
         await menuShots(to: folder, app: app)
+        UserDefaults.standard.removePersistentDomain(forName: "glyph.shots")
+    }
+
+    /// `--shots <folder> recorder`: what the settings say while a recorder is being connected.
+    private static func recorderShots(to folder: String) async {
+        let app = AppState(prefs: Preferences(domain: "glyph.shots"))
+        app.page = .device
+        let states: [(String, BeanLink.State)] = [
+            ("off", .off), ("searching", .searching), ("taken", .taken), ("free", .free), ("button", .waitingForButton), ("ready", .ready),
+        ]
+        for (name, state) in states {
+            app.bean.stage(state, .init(firmware: "05.00", serial: "007f1d04cca30001", battery: 80, isRecording: false))
+            let window = SettingsView.window(app: app)
+            window.setFrameOrigin(CGPoint(x: -4000, y: -4000))
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(500))
+            capture(window.contentView!, "\(folder)/recorder-\(name).png")
+            window.close()
+        }
         UserDefaults.standard.removePersistentDomain(forName: "glyph.shots")
     }
 
