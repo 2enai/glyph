@@ -14,7 +14,7 @@ struct DevicePage: View {
                 if app.isLearningDevice {
                     HStack(spacing: 12) {
                         Mark(closed: false, size: 17)
-                        Line("按一下设备上想用的那个按钮") { Button("取消") { app.stopLearning() } }
+                        Line("按一下设备上想用的那个按钮", app.isKeyTaken ? "刚才那个键平时要用来打字或配合快捷键，换一个，或者先把它改成 F13 到 F19" : nil) { Button("取消") { app.stopLearning() } }
                     }
                 } else {
                     Button(app.prefs.device == nil ? "连接一个按钮" : "换一个按钮") { app.learnDevice() }

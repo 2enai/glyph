@@ -9,6 +9,8 @@ final class DeviceTrigger {
     enum Event { case down, up }
 
     var onButton: ((Event) -> Void)?
+    /// Somebody pressed a key that cannot be used while a button was being learned.
+    var onUnusable: (() -> Void)?
     private(set) var needsPermission = false
     private var manager: IOHIDManager?
     private var binding: DeviceBinding?
@@ -81,7 +83,8 @@ final class DeviceTrigger {
             // The Mac's own keyboard and trackpad, and left/right click on any mouse, stay usable.
             let builtIn = (property("Built-In") as? Bool) == true
             let isMouse = (property(kIOHIDPrimaryUsagePageKey) as? Int) == 1 && (property(kIOHIDPrimaryUsageKey) as? Int) == 2
-            guard pressed, !builtIn, !(isMouse && page == 0x09 && usage <= 2), !(page == 0x07 && usage < 4) else { return }
+            guard pressed, !builtIn, !(isMouse && page == 0x09 && usage <= 2) else { return }
+            guard ButtonRule.isFree(usagePage: page, usage: usage) else { onUnusable?(); return }
             let name = (property(kIOHIDProductKey) as? String) ?? L("未命名设备")
             let found = DeviceBinding(vendorID: vendor, productID: product, deviceName: name, usagePage: page, usage: usage)
             self.learning = nil

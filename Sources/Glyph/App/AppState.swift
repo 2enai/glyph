@@ -19,7 +19,9 @@ final class AppState {
     private(set) var installed: Set<String> = []
     private(set) var downloads: [String: Double] = [:]
     private(set) var downloadErrors: [String: String] = [:]
-    var isLearningDevice = false
+    private(set) var isLearningDevice = false
+    /// The key that was pressed is needed for typing.
+    private(set) var isKeyTaken = false
     private(set) var deviceNeedsPermission = false
 
     @ObservationIgnored private var keys: KeyTrigger!
@@ -53,6 +55,7 @@ final class AppState {
             keys.setRecording(phase == .recording, isCancellable: phase == .recording || dictation.isRecovering)
             onPhaseChange?(phase)
         }
+        device.onUnusable = { [weak self] in self?.isKeyTaken = true }
         device.onButton = { [weak self] in self?.deviceButton($0) }
         bean.onEvent = { [weak self] in self?.beanEvent($0) }
         bean.onRecord = { [weak self] in self?.prefs.bean = $0 }
@@ -78,6 +81,8 @@ final class AppState {
             }
         }
         dictation.preload()
+        // Earlier versions took any key, even Command.
+        if let old = prefs.device, !ButtonRule.isFree(usagePage: old.usagePage, usage: old.usage) { prefs.device = nil }
         device.bind(prefs.device)
         bean.resume(prefs.bean)
         deviceNeedsPermission = prefs.device != nil && device.needsPermission
@@ -140,6 +145,7 @@ final class AppState {
 
     func learnDevice() {
         isLearningDevice = true
+        isKeyTaken = false
         device.learn { [weak self] found in
             guard let self else { return }
             isLearningDevice = false
