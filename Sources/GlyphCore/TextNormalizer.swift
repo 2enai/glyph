@@ -69,11 +69,12 @@ public enum TextNormalizer {
         var s = text
         // "1.5 G B" -> "1.5 GB": the recognizer spells out some units.
         s = replace(s, #"(?<![A-Za-z])([GMKT]) B(?![A-Za-z])"#) { "\($0[1])B" }
-        s = replace(s, "百分之([\(han)]+)(?:点([零〇一二三四五六七八九]+))?") { g in
+        s = replace(s, "百分之([\(han)]++)(?!几)(?:点([零〇一二三四五六七八九]+))?") { g in
             guard let n = number(g[1], g[2]) else { return g[0] }
             return n + "%"
         }
-        s = replace(s, "([\(han)]+)(?:点([零〇一二三四五六七八九]+))?(\\s*)(?=(?:\(units))(?![A-Za-z]))") { g in
+        // 几十分钟 and 一万五千美元 are not 10 and 5000.
+        s = replace(s, "(?<![几数点万亿\(han)])([\(han)]+)(?:点([零〇一二三四五六七八九]+))?(\\s*)(?=(?:\(units))(?![A-Za-z]))") { g in
             // 一秒/一倍 read naturally as they are; 十几, 几百 are not numbers.
             if g[2].isEmpty, g[1].count == 1, g[1] != "十" { return g[0] }
             guard let n = number(g[1], g[2]) else { return g[0] }
@@ -135,11 +136,8 @@ public enum TextNormalizer {
 /// is not: skipping it saves half a second and cannot introduce mistakes.
 public enum PolishGate {
     private static let cues = try! NSRegularExpression(pattern: [
-        #"[呃嗯额唔]"#, #"(?i)\b(um+|uh+|er+|you know|i mean)\b"#,
+        #"[呃嗯唔]|(?<![\u4e00-\u9fff])额"#, #"(?i)\b(um+|uh+|er+|you know|i mean)\b"#,
         #"那个[，,、 ]?那个|就是[，,、 ]?就是|然后[，,、 ]?然后"#, #"就是说|怎么说呢"#, #"(?:就是|那个).{1,20}(?:就是|那个)"#,
-        // A correction is set off from the sentence. 颜色不对 and 不是我不想去 are not corrections.
-        #"[啊哦噢呃][，,]?\s*不"#, #"[，,]\s*(?:不对|不是|不不+|说错了?|错了)[，,]"#, #"我是说|重新说|更正一下"#,
-        #"(?i)\b(?:no wait|scratch that)\b|, sorry,"#,
         // The same word or phrase twice in a row, optionally with a comma between.
         #"(?<phrase>[\u4e00-\u9fff]{2,6})[，,、 ]?\k<phrase>"#, #"(?<char>[我你他这那在是就要把])\k<char>"#,
         #"(?i)\b(?<word>\w+(?: \w+)?)[, ]+\k<word>\b"#,

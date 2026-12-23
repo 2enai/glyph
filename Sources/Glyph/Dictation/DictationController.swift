@@ -21,7 +21,6 @@ final class DictationController {
     private(set) var phase: Phase = .idle
     private(set) var liveText = ""
     private(set) var startedAt = Date()
-    private(set) var isLoadingModel = false
 
     @ObservationIgnored let recorder = AudioRecorder()
     @ObservationIgnored let service: SpeechService
@@ -42,6 +41,8 @@ final class DictationController {
     @ObservationIgnored private var finishedSamples = 0
     /// The newest live text and the samples it covers.
     @ObservationIgnored private var preview: (text: String, from: Int, to: Int)?
+    /// Between two looks at the recording.
+    @ObservationIgnored private var nap: Task<Void?, Never>?
 
     /// What was said in a dictation that was cancelled or went wrong. Only in memory, and not for long.
     struct Unfinished {
@@ -113,6 +114,8 @@ final class DictationController {
         startedAt = Date()
         stopFlag = Flag()
         set(.recording)
+        // The microphone takes a moment as well.
+        Task { try? await service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale) }
         Task {
             try? await Task.sleep(for: .seconds(maxDuration))
             if current == session { finish() }
@@ -150,9 +153,12 @@ final class DictationController {
         let current = session
         set(.recognizing)
         stopFlag.raise()
+        nap?.cancel()
         Task {
-            // Let the tail of the last word arrive.
-            try? await Task.sleep(for: .milliseconds(150))
+            if !Loudness.hasGoneQuiet(recorder.samples(from: finishedSamples)) {
+                // Let the tail of the last word arrive.
+                try? await Task.sleep(for: .milliseconds(150))
+            }
             guard current == session else { return }
             await recorder.stop(session: current)
             if prefs.sounds { Sounds.stop.play() }
@@ -256,12 +262,19 @@ final class DictationController {
 
     private func recognizeTail() async throws -> String {
         let tail = recorder.samples(from: finishedSamples)
-        // If only silence came after the last preview, that preview is already the answer.
-        if let preview, preview.from == finishedSamples {
-            let covered = min(preview.to - preview.from, tail.count)
-            if Loudness.isQuiet(tail[covered...], comparedTo: tail[..<covered]) { return preview.text }
-        }
+        if let known = settled(tail, upTo: tail.count) { return known }
         return try await recognize(tail)
+    }
+
+    /// The last preview, if only silence lies between its end and `end`. Then it is the answer.
+    /// While somebody is still talking, it must have heard the silence begin as well: the end of the
+    /// last word may be soft, and so may the words that follow.
+    private func settled(_ audio: [Float], upTo end: Int, whileTalking: Bool = false) -> String? {
+        guard let preview, preview.from == finishedSamples else { return nil }
+        let covered = min(preview.to - preview.from, audio.count)
+        if whileTalking, !Loudness.hasGoneQuiet(Array(audio[..<covered])) { return nil }
+        let silence = audio[min(covered, end)..<max(covered, end)]
+        return Loudness.isQuiet(silence, comparedTo: audio[..<min(covered, end)], strictly: whileTalking) ? preview.text : nil
     }
 
     private func tidy(_ text: String) async -> String {
@@ -270,29 +283,32 @@ final class DictationController {
 
     /// While the user talks: load models, settle long parts, refresh the live text.
     private func listen(_ current: Int) async {
-        isLoadingModel = true
         do {
             try await service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale)
         } catch {
-            isLoadingModel = false
             if current == session, phase == .recording {
                 keepUnfinished()
                 fail(error.localizedDescription)
             }
             return
         }
-        isLoadingModel = false
         guard current == session else { return }
         if prefs.polish { Task { await service.warmUpPolisher() } }
 
         let segmenter = Segmenter()
         var previewed = 0
+        var tidied = ""
         while current == session, phase == .recording {
-            try? await Task.sleep(for: .milliseconds(80))
+            let nap = Task { try? await Task.sleep(for: .milliseconds(80)) }
+            self.nap = nap
+            await nap.value
+            guard phase == .recording else { return }
             let pending = recorder.samples(from: finishedSamples)
 
             if let cut = segmenter.cut(in: pending[...]) {
-                guard let raw = try? await recognize(Array(pending[..<cut])), current == session else { return }
+                var known = settled(pending, upTo: cut, whileTalking: true)
+                if known == nil { known = try? await recognize(Array(pending[..<cut])) }
+                guard let raw = known, current == session else { return }
                 let text = await tidy(raw)
                 guard current == session else { return }
                 parts.append((raw, text))
@@ -300,11 +316,23 @@ final class DictationController {
                 previewed = 0
                 continue
             }
+            // Somebody stopped talking. Read the last words at once and tidy them, so that the text is
+            // ready when the key is pressed. Reading them once more would only say the same.
+            let isPause = Loudness.hasGoneQuiet(pending), known = settled(pending, upTo: pending.count)
+            if isPause, let known, known != tidied {
+                tidied = known
+                _ = await tidy(known)
+                continue
+            }
+            if settled(pending, upTo: pending.count, whileTalking: true) != nil {
+                previewed = pending.count
+                continue
+            }
             // Read along. Every pass starts from the last cut, so longer text refreshes less often.
             // Done even when the live text is hidden: if only silence follows, this is the answer.
             let seconds = Double(pending.count) / AudioRecorder.sampleRate
             let step = Int(AudioRecorder.sampleRate * (seconds < 5 ? 0.4 : seconds < 10 ? 0.6 : 1))
-            guard pending.count - previewed >= step, phase == .recording else { continue }
+            guard pending.count - previewed >= step || isPause && known == nil else { continue }
             previewed = pending.count
             let grow: @Sendable (String) -> Void = { partial in
                 Task { @MainActor [weak self] in
@@ -380,7 +408,10 @@ final class DictationController {
         let hasEnded = phase.isBusy && !new.isBusy
         phase = new
         onPhaseChange?(new)
-        if hasEnded { scheduleUnload() }
+        if hasEnded {
+            Task { await service.forget() }
+            scheduleUnload()
+        }
     }
 
     private func settle(after seconds: Double) {

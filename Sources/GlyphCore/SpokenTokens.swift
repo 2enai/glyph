@@ -9,7 +9,6 @@ struct SpokenToken: Equatable {
     /// Punctuation follows.
     var ends = false
     var isNumber: Bool { text.hasPrefix("#") }
-    var isLatin: Bool { !isNumber && text.first?.isASCII == true }
 
     static func scan(_ text: String) -> [SpokenToken] {
         var out: [SpokenToken] = []

@@ -46,6 +46,7 @@ enum SelfTest {
             case "apps": await apps()
             case "endurance": await endurance()
             case "hardware": await hardware()
+            case "speed": await speed()
             default: note("unknown section")
             }
             note(failures == 0 ? "DONE all passed" : "DONE \(failures) failed")

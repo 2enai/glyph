@@ -81,15 +81,18 @@ public final class TextPolisher {
     private let tokenizer: any MLXLMCommon.Tokenizer
     private let stopTokens: Set<Int>
     /// Instructions and examples never change, so their KV cache is computed once and copied.
-    private var prefixes: [Prompt: (tokens: [Int], cache: [KVCache])] = [:]
+    /// That takes two seconds and 58 MB. Give it to the next `load` and the model is back at once.
+    public typealias Prefixes = [Prompt: (tokens: [Int], cache: [KVCache])]
+    public private(set) var prefixes: Prefixes
 
-    public static func load(from directory: URL) async throws -> TextPolisher {
+    public static func load(from directory: URL, prefixes: Prefixes = [:]) async throws -> TextPolisher {
         let container = try await loadModelContainer(from: directory, using: LocalTokenizerLoader())
         let context = await container.perform { (context: ModelContext) in Unchecked(context) }
-        return try TextPolisher(context: context.value)
+        return try TextPolisher(context: context.value, prefixes: prefixes)
     }
 
-    private init(context: ModelContext) throws {
+    private init(context: ModelContext, prefixes: Prefixes) throws {
+        self.prefixes = prefixes
         model = context.model
         tokenizer = context.tokenizer
         stopTokens = Set(["<|im_end|>", "<|endoftext|>"].compactMap { context.tokenizer.convertTokenToId($0) })

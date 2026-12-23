@@ -19,6 +19,12 @@ actor SpeechService {
     private let store: ModelStore
     private var asr: (id: String, model: Qwen3ASRModel)?
     private var polisher: TextPolisher?
+    /// Stays when the models go.
+    private var prefixes: TextPolisher.Prefixes = [:]
+    /// The newest pass. The next one hears the same and a little more.
+    private var draft: [Int] = []
+    /// What the model said during this dictation. Nothing is tidied twice.
+    private var answers: [String: String] = [:]
     private var apple: (id: String, engine: AppleTranscriber)?
     private var generation = 0
     private var loading: Task<Void, Error>?
@@ -80,7 +86,8 @@ actor SpeechService {
         guard polisher == nil, store.isInstalled(.polisher) else { return }
         try await exclusively {
             guard self.polisher == nil else { return }
-            self.polisher = try await TextPolisher.load(from: self.store.directory(.polisher))
+            let polisher = try await TextPolisher.load(from: self.store.directory(.polisher), prefixes: self.prefixes)
+            (self.polisher, self.prefixes) = (polisher, polisher.prefixes)
         }
     }
 
@@ -96,7 +103,9 @@ actor SpeechService {
         }
         guard let model = asr?.model else { return "" }
         let context = vocabulary.joined(separator: ", ")
-        let text = model.transcribe(samples: samples, context: context, onPartial: onPartial, shouldStop: shouldStop).text
+        let heard = model.transcribe(samples: samples, context: context, draft: draft, onPartial: onPartial, shouldStop: shouldStop)
+        let text = heard.text
+        draft = heard.tokens
         // On near-silence the model can recite its own prompt. That is never what was said.
         let echoed = vocabulary.count >= 3 && text.hasPrefix(vocabulary.prefix(3).joined(separator: ", "))
         return echoed ? "" : text
@@ -107,8 +116,16 @@ actor SpeechService {
         guard PolishGate.passages(text).contains(where: \.needsPolish) else { return text }
         try? await loadPolisher()
         guard let polisher else { return text }
-        return PolishGate.tidy(text) { try? polisher.polish($1, as: $0 == .correct ? TextPolisher.correct : TextPolisher.tidy) }
+        return PolishGate.tidy(text) { step, body in
+            let question = "\(step) \(body)"
+            if let known = answers[question] { return known }
+            let answer = try? polisher.polish(body, as: step == .correct ? TextPolisher.correct : TextPolisher.tidy)
+            answers[question] = answer
+            return answer
+        }
     }
+    /// Nothing of a dictation stays behind.
+    func forget() { (draft, answers) = ([], [:]) }
 
     /// Frees the models, unless something was recognized since `mark`.
     func unload(ifIdleSince mark: Int) {
@@ -116,6 +133,10 @@ actor SpeechService {
         asr = nil
         polisher = nil
         Memory.clearCache()
+        // Every new model draws random weights before the real ones are loaded, and MLX keeps the
+        // whole chain of draws until somebody asks for a number.
+        MLXRandom.seed(0)
+        malloc_zone_pressure_relief(nil, 0)
     }
     var idleMark: Int { generation }
 }

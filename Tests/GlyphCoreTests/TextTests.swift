@@ -14,6 +14,7 @@ import Testing
         ("两百五十六GB内存", "256 GB内存".replacingOccurrences(of: "256 GB内存", with: "256GB 内存")),
         ("我有一个想法，下午三点见", "我有一个想法，下午三点见"),
         ("稍等一秒", "稍等一秒"), ("大概要七八秒", "大概要七八秒"), ("差不多五六公里", "差不多五六公里"), ("等三五分钟", "等三五分钟"), ("涨了百分之七八", "涨了百分之七八"), ("三十五秒", "35 秒"),
+        ("等几十分钟", "等几十分钟"), ("花了几十美元", "花了几十美元"), ("数十公里", "数十公里"), ("一万五千美元", "一万五千美元"), ("一万零五百公里", "一万零五百公里"), ("百分之十几", "百分之十几"), ("百分之二十", "20%"), ("三千五百美元", "3500 美元"), ("十分钟", "10 分钟"),
         ("差一点五个人", "差一点五个人"),
         ("用React写个component", "用 React 写个 component"),
         ("Please review my PR.", "Please review my PR."),
@@ -296,7 +297,9 @@ import Testing
         }
     }
     @Test(arguments: ["嗯这个可以", "周五上线，啊不对，下周一上线", "是不是是不是已经好了", "can you can you check", "我我觉得可以", "一点五 GB", "用 Redis，啊不，用 Postgres", "两张票，不是，三张票"])
-    func messySpeechGoesThrough(text: String) { #expect(PolishGate.needsPolish(text)) }
+    func messySpeechGoesThrough(text: String) { #expect(PolishGate.passages(text)[0].needsPolish) }
+    @Test(arguments: ["账户余额还有五千块", "合同金额写错了吗", "是啊，不错", "好啊，不过我明天没空", "哦，不用了，谢谢", "你重新说一遍"])
+    func everydaySentencesDoNotWait(text: String) { #expect(!PolishGate.passages(text)[0].needsPolish) }
 }
 
 @Suite struct SegmenterTests {
@@ -338,5 +341,14 @@ import Testing
     @Test func silenceIsNotSpeech() {
         #expect(!Loudness.containsSpeech(noise(2, 0.0005)))
         #expect(Loudness.containsSpeech(noise(1, 0.0005) + noise(1, 0.1)))
+        // Half a minute of thinking, then a short sentence.
+        #expect(Loudness.containsSpeech(noise(30, 0.0005) + noise(0.8, 0.1)))
+        #expect(!Loudness.containsSpeech(noise(60, 0.002)))
+    }
+    @Test func noticesThatSomebodyStopped() {
+        let quiet = noise(1, 0.0005), speech = noise(1, 0.1)
+        #expect(Loudness.hasGoneQuiet(speech + quiet))
+        #expect(!Loudness.hasGoneQuiet(speech + quiet.prefix(3_000)))
+        #expect(!Loudness.hasGoneQuiet(quiet) && !Loudness.hasGoneQuiet(quiet + speech) && !Loudness.hasGoneQuiet([]))
     }
 }

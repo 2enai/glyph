@@ -15,8 +15,6 @@ struct SpokenCorrection {
     var from: Int
     /// Nothing in the right version says what it replaces: 去了北京，说错了，是上海.
     var isLoose: Bool
-    /// 不对，应该是四点 may also be about somebody else's mistake.
-    var isClaim: Bool
 
     static let fillers = phrases(
         "怎么说呢", "就是说", "你知道", "you know", "i mean", "sort of", "kind of", "那个", "这个", "就是", "然后",
@@ -85,11 +83,10 @@ struct SpokenCorrection {
     }
 
     private static func correction(_ tokens: [SpokenToken], _ words: [String], marker: Range<Int>) -> SpokenCorrection? {
-        var start = marker.upperBound, isExplicit = false, isClaim = false
+        var start = marker.upperBound, isExplicit = false
         while start < words.count {
             if let n = prefix(fillers, words[start...]) ?? prefix(openings, words[start...]) {
                 if prefix(replacing, words[start...]) == n { isExplicit = true }
-                if ["应", "should", "it"].contains(words[start]) { isClaim = true }
                 start += n
             } else { break }
         }
@@ -126,10 +123,10 @@ struct SpokenCorrection {
         if let match {
             // 我们周五去，不对，我们周一去: the whole clause is said again.
             let from = subject.first.flatMap(first).map { min($0, match) } ?? match
-            return .init(marker: marker, right: start..<end, content: (start + subject.count)..<end, from: from, isLoose: false, isClaim: isClaim)
+            return .init(marker: marker, right: start..<end, content: (start + subject.count)..<end, from: from, isLoose: false)
         }
         let short = right.count <= 4 && subject.isEmpty && !right.contains(where: negations.contains)
         guard isExplicit || short else { return nil }
-        return .init(marker: marker, right: start..<end, content: start..<end, from: max(earliest, marker.lowerBound - right.count - 4), isLoose: true, isClaim: isClaim)
+        return .init(marker: marker, right: start..<end, content: start..<end, from: max(earliest, marker.lowerBound - right.count - 4), isLoose: true)
     }
 }

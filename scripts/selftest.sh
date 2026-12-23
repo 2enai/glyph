@@ -1,6 +1,7 @@
 #!/bin/bash
 # Uses the installed Glyph the way a person does and checks what happens. See CONTRIBUTING.md.
-# Usage: scripts/selftest.sh [endurance] [hardware] [typing] [apps] [settings]
+# Usage: scripts/selftest.sh [endurance] [hardware] [typing] [apps] [settings] [speed]
+# speed only measures, so it runs only when asked for.
 # GLYPH_PICTURES=folder keeps a picture of every settings page.
 set -uo pipefail
 
@@ -30,11 +31,15 @@ for section in "$@"; do
     mkdir -p "$folder"
     # Deleting and downloading are tested on a copy, which takes no extra space on APFS.
     [[ $section == settings ]] && cp -cR "$MODELS" "$folder/models"
+    if [[ $section == speed ]]; then
+        say -v Tingting -o "$folder/fillers.wav" --data-format=LEF32@16000 "嗯，我们周五上线，那个，让测试先看一下，然后你通知一下设计师。"
+        say -v Tingting -o "$folder/long.wav" --data-format=LEF32@16000 "今天的会议主要讲三件事。第一，新版本下周一发布，发布之前要把登录的问题修好。第二，设计稿已经更新了，大家看完以后直接留言。第三，下个月的预算还没有定，财务那边需要我们先给一个大概的数字。"
+    fi
     # The app under test listens to the same shortcut.
     [[ $section == typing ]] && pkill -x -f "/Applications/Glyph.app/Contents/MacOS/Glyph" && sleep 1
 
     # Through `open`, so that macOS applies Glyph's permissions and not the terminal's.
-    background=(); [[ $section == endurance || $section == hardware ]] && background=(-g)
+    background=(); [[ $section == endurance || $section == hardware || $section == speed ]] && background=(-g)
     open -n ${background[@]+"${background[@]}"} "$APP" --args --selftest "$section" "$folder" "$WORK/speech.wav" -AppleLanguages "(zh-Hans)"
     echo "== $section"
     for _ in $(seq 150); do

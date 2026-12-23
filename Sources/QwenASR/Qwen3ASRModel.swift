@@ -1194,8 +1194,8 @@ public class Qwen3ASRModel: Module {
         // Generate tokenizer.json if missing (Qwen3 ASR models don't ship it)
         try generateTokenizerJSONIfMissing(in: modelDir)
 
-        // Load tokenizer
-        model.tokenizer = try await AutoTokenizer.from(modelFolder: modelDir)
+        // Load tokenizer, while the weights are read
+        async let tokenizer = AutoTokenizer.from(modelFolder: modelDir)
 
         // Load weights
         var weights: [String: MLXArray] = [:]
@@ -1230,6 +1230,7 @@ public class Qwen3ASRModel: Module {
         // Load weights into model
         try model.update(parameters: ModuleParameters.unflattened(sanitizedWeights), verify: .all)
         eval(model)
+        model.tokenizer = try await tokenizer
 
         return model
     }

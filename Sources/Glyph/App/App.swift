@@ -170,6 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Once everything is set up, the menu bar icon is enough.
     func windowWillClose(_ notification: Notification) {
         if app.isReady { NSApp.setActivationPolicy(.accessory) }
+        // Its pages look at the permissions every second for as long as they exist.
+        window = nil
     }
 
     /// The text that stays around. Everything else is looked up when it is shown.

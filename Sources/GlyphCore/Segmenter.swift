@@ -69,22 +69,26 @@ public enum Loudness {
         return (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
     }
     /// True when nothing in `tail` comes close to the speech before it.
-    public static func isQuiet(_ tail: ArraySlice<Float>, comparedTo speech: ArraySlice<Float>) -> Bool {
+    public static func isQuiet(_ tail: ArraySlice<Float>, comparedTo speech: ArraySlice<Float>, strictly: Bool = false) -> Bool {
         let frame = 800  // 50 ms
         func levels(_ s: ArraySlice<Float>) -> [Float] {
             stride(from: s.startIndex, to: s.endIndex, by: frame).map { rms(s[$0..<min($0 + frame, s.endIndex)]) }
         }
         let loud = levels(speech).sorted()
         guard let peak = levels(tail).max(), !loud.isEmpty else { return true }
-        return peak < max(0.0015, loud[loud.count * 9 / 10] * 0.1)
+        return peak < max(0.0015, loud[loud.count * 9 / 10] * 0.1) * (strictly ? 0.5 : 1)
+    }
+    /// True when somebody spoke and stopped at least a quarter of a second ago.
+    public static func hasGoneQuiet(_ samples: [Float]) -> Bool {
+        let end = samples.count - 4_000
+        return end > 4_000 && isQuiet(samples[end...], comparedTo: samples[..<end]) && containsSpeech(samples)
     }
     /// True when the recording holds something louder than its own background.
     public static func containsSpeech(_ samples: [Float], sampleRate: Int = 16_000) -> Bool {
         let frame = sampleRate / 20
         let levels = stride(from: 0, to: samples.count - frame, by: frame).map { rms(samples[$0..<($0 + frame)]) }
         guard levels.count >= 4 else { return false }
-        let sorted = levels.sorted()
-        let peak = sorted[sorted.count * 95 / 100]
-        return peak > 0.0025
+        // Half a second is enough, however long the silence before it.
+        return levels.filter { $0 > 0.0025 }.count >= min(10, (levels.count + 19) / 20)
     }
 }

@@ -15,10 +15,12 @@ extension SelfTest {
                 try await recorder.start(session: i, deviceUID: uid)
                 await pause(1)
                 let heard = recorder.samples(from: 0)
+                let stopping = Date()
                 await recorder.stop(session: i)
+                let took = Date().timeIntervalSince(stopping) * 1000
                 let peak = heard.map(abs).max() ?? 0
                 check("\(name): records", heard.count > 10_000, "\(heard.count) samples")
-                note(String(format: "     %.2fs, peak %.4f", Double(heard.count) / 16_000, peak))
+                note(String(format: "     %.2fs, peak %.4f, off after %.0f ms", Double(heard.count) / 16_000, peak, took))
             } catch { check("\(name): records", false, error.localizedDescription) }
         }
         check("start and stop sounds exist", NSSound(named: "Tink") != nil && NSSound(named: "Pop") != nil)

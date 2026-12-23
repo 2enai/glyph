@@ -32,8 +32,9 @@ extension SelfTest {
 
     /// Somebody using the Mac meanwhile is not a failure of Glyph.
     static func requireActive() {
-        guard !NSApp.isActive || !window.isVisible else { return }
-        note("STOPPED: \(window.isVisible ? "another app came to the front" : "the window was closed") (\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"))")
+        let isOpen = delegate.window?.isVisible == true
+        guard !NSApp.isActive || !isOpen else { return }
+        note("STOPPED: \(isOpen ? "another app came to the front" : "the window was closed") (\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"))")
         leave(2)
     }
     private static func missing(_ name: String) {
@@ -444,7 +445,7 @@ extension SelfTest {
         if Bundle.main.bundlePath == "/Applications/Glyph.app" { await toggle("登录时启动") { app.launchesAtLogin } }
 
         window.performClose(nil)
-        check("closing the window", !window.isVisible)
+        check("closing the window", delegate.window?.isVisible != true)
         _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         check("opening Glyph again shows it", await wait(1) { delegate.window?.isVisible == true })
     }

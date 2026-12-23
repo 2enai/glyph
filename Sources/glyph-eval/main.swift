@@ -1,4 +1,4 @@
-// Developer tool: glyph-eval asr <model dir> <data.json> [vocabulary] | polish <model dir> <lines.txt>
+// Developer tool: glyph-eval asr <model dir> <data.json> [vocabulary] | follow <model dir> <data.json> | polish <model dir> <lines.txt>
 import AVFoundation
 import Foundation
 import GlyphCore
@@ -42,6 +42,30 @@ case "asr":
         rows[i].dt = Double(dt.components.attoseconds) / 1e18 + Double(dt.components.seconds)
     }
     try JSONEncoder().encode(rows).write(to: URL(fileURLWithPath: base + "/swift_out.json"))
+case "follow":
+    // glyph-eval follow <model dir> <data.json>: reads along as in a dictation, every pass with the
+    // one before as its draft, and compares it with a pass that starts from nothing.
+    struct Clip: Codable { var path: String }
+    let data = URL(fileURLWithPath: args[3]), base = data.deletingLastPathComponent().path
+    let model = try await Qwen3ASRModel.fromModelDirectory(URL(fileURLWithPath: args[2]))
+    var passes = 0, different = 0, final = 0, with = Duration.zero, without = Duration.zero
+    for clip in try JSONDecoder().decode([Clip].self, from: Data(contentsOf: data)) {
+        let samples = try readSamples(base + "/" + clip.path)
+        var draft: [Int] = []
+        for end in stride(from: 12_800, to: samples.count + 16_000, by: 16_000) {
+            let heard = Array(samples.prefix(end))
+            var a = "", b = ""
+            with += clock.measure {
+                let pass = model.transcribe(samples: heard, draft: draft)
+                (a, draft) = (pass.text, pass.tokens)
+            }
+            without += clock.measure { b = model.transcribe(samples: heard).text }
+            passes += 1
+            if a != b { different += 1 }
+            if a != b, end >= samples.count { final += 1; print("\(clip.path) after \(Double(end) / 16_000)s\n   with    \(a)\n   without \(b)") }
+        }
+    }
+    print("\(passes) passes, \(different) different, \(final) of them at the end, \(with / passes) with a draft, \(without / passes) without")
 case "polish":
     let polisher = try await TextPolisher.load(from: URL(fileURLWithPath: args[2]))
     _ = try polisher.polish("你好")
@@ -68,5 +92,5 @@ case "ask":
         let isFine = PolishGuard.accepts(raw: line, polished: answer)
         print("\(dt)\n   raw   \(line)\n   llm   \(isFine ? "accept" : "REJECT") \(answer)\n   final \(isFine ? answer : line)")
     }
-default: print("usage: glyph-eval asr|polish …")
+default: print("usage: glyph-eval asr|follow|polish …")
 }
