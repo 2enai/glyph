@@ -81,7 +81,7 @@ final class AppState {
         // Earlier versions took any key, even Command.
         if let old = prefs.device, !ButtonRule.isFree(usagePage: old.usagePage, usage: old.usage) { prefs.device = nil }
         device.bind(prefs.device)
-        bean.resume(prefs.bean)
+        bean.record = prefs.bean
         deviceNeedsPermission = prefs.device != nil && device.needsPermission
     }
 

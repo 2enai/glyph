@@ -51,7 +51,7 @@ private struct BeanBlock: View {
     @State private var isReleasing = false
 
     var body: some View {
-        Block(title: "安克录音豆", note: "按一下录音豆开始说，再按一下，字就出现在光标处。录音仍留在录音豆里。它一次只能连一台设备，连着这台 Mac 时手机用不了它。") {
+        Block(title: "安克录音豆", note: "按一下录音豆开始说，再按一下，字就出现在光标处。录音仍留在录音豆里。Glyph 不会自己去连，要用时在这里或菜单栏里点一下。它一次只能连一台设备，连着这台 Mac 时手机用不了它。") {
             switch bean.state {
             case .off:
                 Line("用录音豆说话", "soundcore Work，飞书版也可以") { Button("连接录音豆") { bean.connect() } }
@@ -59,6 +59,8 @@ private struct BeanBlock: View {
                 waiting("正在找录音豆", "把它放近一点。它连着手机时，这里找不到它")
             case .connecting:
                 waiting("正在连接录音豆")
+            case .notFound:
+                Line("没找到录音豆", "把它放近一点。它连着手机时，这里找不到它") { Button("再试一次") { bean.connect() } }
             case .choosing:
                 ForEach(bean.found) { one in Line("\(one.name)") { Button("连接") { bean.choose(one) } } }
                 Line("附近有好几颗，离得最近的排在最前") { Button("取消") { bean.disconnect() } }

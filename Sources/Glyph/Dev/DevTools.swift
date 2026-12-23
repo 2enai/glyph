@@ -217,7 +217,7 @@ enum DevTools {
         let app = AppState(prefs: Preferences(domain: "glyph.shots"))
         app.page = .device
         let states: [(String, BeanLink.State)] = [
-            ("off", .off), ("searching", .searching), ("taken", .taken), ("free", .free), ("button", .waitingForButton), ("ready", .ready),
+            ("off", .off), ("searching", .searching), ("missing", .notFound), ("taken", .taken), ("free", .free), ("button", .waitingForButton), ("ready", .ready),
         ]
         for (name, state) in states {
             app.bean.stage(state, .init(firmware: "05.00", serial: "007f1d04cca30001", battery: 80, isRecording: false))

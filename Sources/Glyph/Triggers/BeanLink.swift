@@ -7,16 +7,15 @@ import os
 struct BeanRecord: Codable, Equatable {
     var serial: String
     var ownership: Bean.Ownership?
-    /// Off leaves it to the phone.
-    var isOn = true
 }
 
-/// Finds the soundcore Work recorder over Bluetooth, stays connected to it and passes on its button
-/// and its sound. The recorder has room for one connection, so the phone cannot use it meanwhile.
+/// Finds the soundcore Work recorder over Bluetooth and passes on its button and its sound. Only when
+/// somebody asks for it, and not for long: looking around costs power all the time, and the recorder
+/// has room for one connection, so the phone cannot use it meanwhile.
 @MainActor @Observable
 final class BeanLink: NSObject {
     enum State: Equatable {
-        case off, searching, connecting
+        case off, searching, connecting, notFound
         /// Several are near and none is known.
         case choosing
         /// It belongs to an account, which has to let it go first.
@@ -30,12 +29,18 @@ final class BeanLink: NSObject {
     enum Event { case started, sound([Float]), stopped, lost }
     struct Found: Identifiable { let id: UUID; let name: String; let peripheral: CBPeripheral; let isOwned: Bool?; let strength: Int }
 
-    private(set) var state = State.off
+    private(set) var state = State.off { didSet { if state != oldValue { onState(state) } } }
     private(set) var info: Bean.Info?
     private(set) var found: [Found] = []
-    private(set) var record: BeanRecord?
+    var record: BeanRecord?
     @ObservationIgnored var onEvent: (Event) -> Void = { _ in }
     @ObservationIgnored var onRecord: (BeanRecord?) -> Void = { _ in }
+    @ObservationIgnored var onState: (State) -> Void = { _ in }
+    /// How long to look for it.
+    @ObservationIgnored var patience: TimeInterval = 30
+    /// After this, nothing is tried again until somebody asks.
+    @ObservationIgnored private var deadline = Date.distantPast
+    @ObservationIgnored private var wasOn = false
 
     /// Made when it is first needed, because macOS asks for permission at that moment.
     @ObservationIgnored private var central: CBCentralManager?
@@ -49,7 +54,7 @@ final class BeanLink: NSObject {
     @ObservationIgnored private var conversation: BeanConversation?
     @ObservationIgnored private var reader: OpusReader?
     @ObservationIgnored private var timer: Task<Void, Never>?
-    /// Recorders that turned out to be somebody else's.
+    /// Recorders that turned out to be somebody else's, or were not chosen.
     @ObservationIgnored private var strangers: Set<UUID> = []
     private static let log = Logger(subsystem: "com.2en.glyph", category: "recorder")
 
@@ -57,29 +62,26 @@ final class BeanLink: NSObject {
 
     // MARK: Commands
 
-    func resume(_ record: BeanRecord?) {
-        self.record = record
-        if record?.isOn == true { connect() }
-    }
-
     func connect() {
         strangers = []
-        if record?.isOn == false { remember { $0.isOn = true } }
+        deadline = Date() + patience
         search()
     }
 
     /// Lets go of it, so that the phone can have it.
-    func disconnect() {
-        if record != nil { remember { $0.isOn = false } }
-        hangUp(.off)
-    }
+    func disconnect() { hangUp(.off) }
 
-    func choose(_ choice: Found) { connect(to: choice) }
+    func choose(_ choice: Found) {
+        strangers = Set(found.map(\.id)).subtracting([choice.id])
+        deadline = Date() + patience
+        connect(to: choice)
+    }
 
     /// Makes this Mac the owner, once somebody presses the button of the case.
     func claim() {
         guard state == .free else { return }
         state = .waitingForButton
+        deadline = Date() + 65 + patience
         conversation?.claim()
         after(65) { link in if link.state == .waitingForButton { link.search() } }
     }
@@ -91,7 +93,11 @@ final class BeanLink: NSObject {
     func ignore() { conversation?.isListening = false }
     func stopRecording() { conversation?.stopRecording() }
 
-    /// Puts the interface into a given state for `--shots`.
+    // For the checks in `Dev`.
+    var isLooking: Bool { central?.isScanning == true }
+    /// As if there was none around.
+    @ObservationIgnored var isBlind = false
+    /// Puts the interface into a given state.
     func stage(_ state: State, _ info: Bean.Info? = nil) { (self.state, self.info) = (state, info) }
 
     /// What was said before the first sound arrived, from the recording that just ended. Empty when
@@ -115,40 +121,51 @@ final class BeanLink: NSObject {
         drop()
         found = []
         info = nil
+        guard Date() < deadline else { state = .notFound; return }
         state = .searching
         guard let central else {
+            waitForPerson()
             central = CBCentralManager(delegate: self, queue: .main)
             return
         }
         switch central.state {
         case .poweredOn:
             let service = CBUUID(string: Bean.service)
-            for peripheral in central.retrieveConnectedPeripherals(withServices: [service]) {
+            // An unknown one has to show itself: only then it says whether it has an owner.
+            for peripheral in central.retrieveConnectedPeripherals(withServices: [service]) where record != nil {
                 discovered(Found(id: peripheral.identifier, name: "soundcore Work", peripheral: peripheral, isOwned: nil, strength: 0))
             }
             guard state == .searching else { return }
             // Asking for its service keeps everything else around from waking us up. In case that
             // finds nothing, look at all there is.
             central.scanForPeripherals(withServices: [service])
-            after(8) { link in
+            after(min(8, deadline.timeIntervalSinceNow)) { link in
                 guard link.state == .searching else { return }
                 Self.log.notice("looking at everything around")
                 link.central?.stopScan()
                 link.central?.scanForPeripherals(withServices: nil)
+                link.after(link.deadline.timeIntervalSinceNow) { if $0.state == .searching { $0.search() } }
             }
-        case .unauthorized: state = .notAllowed
-        case .poweredOff, .unsupported: state = .bluetoothOff
-        default: break
+        case .unauthorized: waitForPerson(); state = .notAllowed
+        case .poweredOff, .unsupported: waitForPerson(); state = .bluetoothOff
+        default: waitForPerson()
         }
     }
 
+    /// Whoever has to flip a switch, answer a question or find the case needs a moment for it.
+    private func waitForPerson() { deadline = Date() + 300 }
+
     private func discovered(_ new: Found) {
-        guard state == .searching || state == .choosing, !strangers.contains(new.id), !found.contains(where: { $0.id == new.id }) else { return }
+        guard state == .searching || state == .choosing, !isBlind, !strangers.contains(new.id), !found.contains(where: { $0.id == new.id }) else { return }
         Self.log.notice("found one, owned \(String(describing: new.isOwned), privacy: .public)")
         found = (found + [new]).sorted { $0.strength > $1.strength }
         // The serial number tells which one it is, and that takes a connection.
         if record != nil { return connect(to: new) }
-        if found.count > 1 { state = .choosing; return }
+        if found.count > 1 {
+            if state == .searching { after(patience) { $0.central?.stopScan() } }
+            state = .choosing
+            return
+        }
         after(2) { link in
             if link.state == .searching, link.found.count == 1 { link.connect(to: link.found[0]) }
         }
@@ -161,7 +178,8 @@ final class BeanLink: NSObject {
         choice.peripheral.delegate = self
         state = .connecting
         central?.connect(choice.peripheral)
-        after(20) { link in
+        // It has been seen to take 18 seconds.
+        after(30) { link in
             guard link.state == .connecting else { return }
             Self.log.notice("no answer")
             link.search()
@@ -183,7 +201,8 @@ final class BeanLink: NSObject {
             peripheral.delegate = nil
             central?.cancelPeripheralConnection(peripheral)
         }
-        let wasRecording = isRecording
+        // From the first press until the last words are here.
+        let wasRecording = reader != nil
         (peripheral, writer, conversation, reader) = (nil, nil, nil, nil)
         if wasRecording { onEvent(.lost) }
     }
@@ -238,6 +257,7 @@ final class BeanLink: NSObject {
             Self.log.notice("firmware \(new.firmware, privacy: .public), battery \(new.battery), recording \(new.isRecording)")
             if let record, record.serial != new.serial {
                 if let peripheral { strangers.insert(peripheral.identifier) }
+                deadline = Date() + patience
                 return search()
             }
             info = new
@@ -245,15 +265,18 @@ final class BeanLink: NSObject {
             Self.log.notice("needs an owner, owned \(String(describing: self.isOwned), privacy: .public)")
             // Taking one that has an owner would erase what is on it. The owner has to let it go,
             // and for that the phone has to reach it.
-            isOwned == false ? (state = .free) : hangUp(.taken)
-            if state == .free { timer?.cancel() }
+            guard isOwned == false else { return hangUp(.taken) }
+            waitForPerson()
+            state = .free
+            // Nobody else can have it while Glyph holds on to it.
+            after(300) { if $0.state == .free { $0.hangUp(.off) } }
         case .waitsForButton:
             Self.log.notice("waits for the button")
         case .ready:
             timer?.cancel()
             state = .ready
             let ownership = conversation?.ownership
-            remember { $0.isOn = true; $0.ownership = ownership }
+            remember { $0.ownership = ownership }
             Self.log.notice("ready")
         case .released:
             Self.log.notice("released")
@@ -298,7 +321,17 @@ final class BeanLink: NSObject {
 extension BeanLink: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         Self.log.notice("bluetooth \(central.state.rawValue)")
-        if state != .off, state != .taken { search() }
+        // Switched off, or the Mac goes to sleep.
+        let isGone = wasOn && central.state != .poweredOn
+        wasOn = central.state == .poweredOn
+        switch state {
+        case .off, .notFound, .taken: break
+        case _ where isGone: hangUp(.off)
+        case .searching, .notAllowed, .bluetoothOff:
+            // Now it can go on, if that is still what somebody waits for.
+            Date() < deadline ? connect() : hangUp(.off)
+        default: break
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
@@ -326,7 +359,14 @@ extension BeanLink: @preconcurrency CBCentralManagerDelegate, @preconcurrency CB
         guard peripheral === self.peripheral else { return }
         Self.log.notice("disconnected: \(error?.localizedDescription ?? "-", privacy: .public)")
         self.peripheral = nil
-        // Out of reach, in its case or taken by the phone. Look for it again, not in a hurry.
+        lost()
+    }
+
+    /// Out of reach, in its case or taken by the phone. Nobody looks for it until somebody asks. Only
+    /// while it is being set up it gets another chance.
+    func lost() {
+        guard state != .ready else { return hangUp(.off) }
+        deadline = min(deadline, Date() + patience)
         hangUp(.searching)
         after(2) { $0.search() }
     }

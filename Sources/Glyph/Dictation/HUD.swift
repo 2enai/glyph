@@ -89,7 +89,7 @@ struct HUDView: View {
                 transcript
                 Text("已复制，按 ⌘V 粘贴").font(.system(size: 11)).opacity(0.55)
             })
-        case .failed(let why):
+        case .failed(let why), .notice(let why):
             AnyView(Text(why).font(.system(size: 13)).lineLimit(2))
         }
     }

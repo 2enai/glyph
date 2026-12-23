@@ -54,7 +54,7 @@ scripts/selftest.sh typing settings   # some sections
 | --- | --- |
 | `endurance` | many dictations in a row, cancelling, time limit, changing engines |
 | `overlap` | the next dictation before the last one is done, Esc in between, and the clipboard |
-| `recorder` | dictating through a soundcore Work recorder, which is simulated |
+| `recorder` | dictating through a soundcore Work recorder, which is simulated. Looking for one uses Bluetooth but never connects |
 | `hardware` | every microphone, permissions, loading models. `GLYPH_MIC=<name>` tests only that one |
 | `typing` | the shortcut in all variants, and nine kinds of focus |
 | `apps` | TextEdit, Terminal, Chrome and VS Code, each with an empty profile |

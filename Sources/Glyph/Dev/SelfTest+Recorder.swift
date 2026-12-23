@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import CoreBluetooth
 import GlyphCore
 
 /// The wireless recorder, from the press of its button to the text. The radio is played by the test.
@@ -100,5 +101,69 @@ extension SelfTest {
         pressAgain()
         check("does not disturb a dictation from the keyboard", phase == .recording && dictation.recorder.count == audio.count, "\(phase) \(dictation.recorder.count)")
         dictation.cancel()
+        await connecting()
+    }
+
+    /// Glyph looks for the recorder when somebody asks, and not for long. Uses Bluetooth, but never connects.
+    private static func connecting() async {
+        let bean = app.bean, dictation = app.dictation, menu = NSMenu()
+        bean.isBlind = true
+        bean.patience = 2
+        func entry() -> NSMenuItem? {
+            delegate.menuNeedsUpdate(menu)
+            return menu.items.first { $0.identifier?.rawValue.hasSuffix("connectRecorder") == true }
+        }
+        func choose() { if let entry = entry() { menu.performActionForItem(at: menu.index(of: entry)) } }
+
+        app.prefs.bean = BeanRecord(serial: "0")
+        app.startTriggers()
+        await pause(1)
+        check("does not look for a known recorder at launch", bean.state == .off && !bean.isLooking, "\(bean.state)")
+        check("the menu offers it", entry()?.title == L("连接录音豆"), entry()?.title ?? "-")
+
+        guard CBCentralManager.authorization == .allowedAlways else { return note("     Bluetooth is not allowed, so looking for it is not tested") }
+        choose()
+        check("choosing it starts looking", bean.state == .searching, "\(bean.state)")
+        check("the menu can stop it", entry()?.title == L("取消连接录音豆"), entry()?.title ?? "-")
+        await wait(3) { bean.isLooking || bean.state != .searching }
+        guard bean.state != .bluetoothOff else { return note("     Bluetooth is off, so looking for it is not tested") }
+        check("Bluetooth is looking", bean.isLooking, "\(bean.state)")
+        await wait(4) { bean.state == .notFound }
+        check("gives up after a while", bean.state == .notFound && !bean.isLooking, "\(bean.state)")
+        check("and says so", phase == .notice(L("没找到录音豆。放近一点，或先和手机断开，再连一次")), "\(phase)")
+        await wait(4) { phase == .idle }
+        check("the message leaves", phase == .idle, "\(phase)")
+
+        choose()
+        await wait(2) { bean.isLooking }
+        choose()
+        check("choosing it again stops looking", bean.state == .off && !bean.isLooking && phase == .idle, "\(bean.state) \(phase)")
+
+        choose()
+        bean.stage(.ready)
+        check("says when it is connected", phase == .notice(L("录音豆已连接")), "\(phase)")
+        check("then the menu lets go of it", entry()?.title == L("断开录音豆"), entry()?.title ?? "-")
+        bean.lost()
+        await pause(3)
+        check("does not go after a lost one", bean.state == .off && !bean.isLooking && phase == .idle, "\(bean.state) \(phase)")
+
+        bean.patience = 4
+        bean.connect()
+        bean.stage(.connecting)
+        bean.lost()
+        let paused = !bean.isLooking
+        await wait(3) { bean.isLooking }
+        check("one lost while connecting gets another chance", paused && bean.isLooking, "\(bean.state)")
+        await wait(6) { bean.state == .notFound }
+        check("but not forever, and quietly", bean.state == .notFound && !bean.isLooking && phase == .idle, "\(bean.state) \(phase)")
+
+        choose()
+        dictation.start()
+        await pause(0.2)
+        bean.stage(.free)
+        check("no window comes up while somebody dictates", phase == .recording && delegate.window == nil, "\(phase)")
+        dictation.cancel()
+        bean.disconnect()
+        check("and it can be let go", bean.state == .off && !bean.isLooking, "\(bean.state)")
     }
 }

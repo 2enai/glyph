@@ -14,6 +14,8 @@ final class DictationController {
         /// There was no text field, so the user has to paste. Text that was typed goes straight to idle.
         case copied
         case failed(String)
+        /// Something else to know.
+        case notice(String)
 
         var isBusy: Bool { self == .recording || self == .recognizing || self == .polishing }
     }
@@ -514,6 +516,13 @@ final class DictationController {
     private func fail(_ message: String) {
         stopAndDiscard()
         set(.failed(message))
+        settle(after: 2.6)
+    }
+
+    /// Shows a line for a moment, unless somebody is dictating or has to be told to paste.
+    func tell(_ message: String) {
+        guard !phase.isBusy, phase != .copied else { return }
+        set(.notice(message))
         settle(after: 2.6)
     }
 

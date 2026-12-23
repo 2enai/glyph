@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private(set) var item: NSStatusItem!
     private(set) var window: NSWindow?
     private var previousApp: NSRunningApplication?
+    /// Somebody chose the recorder in the menu, and that is closed by now. Says how it went.
+    private var isAwaitingRecorder = false
 
     init(app: AppState) { self.app = app }
 
@@ -45,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         app.onAccessibilityGranted = { [weak self] in
             if self?.window?.isVisible == true { self?.bringWindowForward() }
         }
+        app.bean.onState = { [weak self] in self?.recorderChanged($0) }
         app.startTriggers()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -117,6 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         if let last = app.prefs.history.first { add(MenuText.fit(last.text), symbol("doc.on.doc"), #selector(copyLast), hint: L("复制上一条")) }
         menu.addItem(.separator())
+        let recorder = symbol("dot.radiowaves.left.and.right")
+        switch app.bean.state {
+        case .ready: add(L("断开录音豆"), recorder, #selector(disconnectRecorder))
+        case .searching, .connecting: add(L("取消连接录音豆"), recorder, #selector(disconnectRecorder))
+        default: add(L("连接录音豆"), recorder, #selector(connectRecorder))
+        }
         add(L("设置…"), symbol("gearshape"), #selector(openSettings), key: ",")
         add(L("退出 Glyph"), symbol("power"), #selector(quit), key: "q")
     }
@@ -130,6 +139,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let text = app.prefs.history.first?.text else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    @objc private func disconnectRecorder() { app.bean.disconnect() }
+    @objc private func connectRecorder() {
+        switch app.bean.state {
+        // It got there while the menu was open.
+        case .ready, .searching, .connecting: break
+        case .choosing, .free, .waitingForButton: showRecorder()
+        default:
+            isAwaitingRecorder = true
+            app.bean.connect()
+        }
+    }
+
+    private func recorderChanged(_ state: BeanLink.State) {
+        guard isAwaitingRecorder, state != .searching, state != .connecting else { return }
+        // It goes on by itself once Bluetooth is there.
+        isAwaitingRecorder = state == .bluetoothOff
+        // A window would take the cursor away from where the text has to go. The menu tells as well.
+        guard !app.dictation.phase.isBusy, app.dictation.phase != .copied else { return }
+        switch state {
+        case .bluetoothOff: app.dictation.tell(L("蓝牙没有打开"))
+        case .ready: app.dictation.tell(L("录音豆已连接"))
+        case .notFound: app.dictation.tell(L("没找到录音豆。放近一点，或先和手机断开，再连一次"))
+        case .off: break
+        // The page says what to do next.
+        default: showRecorder()
+        }
+    }
+
+    private func showRecorder() {
+        guard let window, window.isVisible || window.isMiniaturized else { return showSettings(.device) }
+        app.page = .device
+        window.deminiaturize(nil)
+        bringWindowForward()
     }
 
     /// Whatever is being edited in an open window stays.

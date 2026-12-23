@@ -173,10 +173,14 @@
 "保留历史" = "Keep history";
 "最近 100 条，只存在这台 Mac 上。关闭会清空" = "The last 100, on this Mac only. Turning it off clears them";
 "安克录音豆" = "soundcore Work recorder";
-"按一下录音豆开始说，再按一下，字就出现在光标处。录音仍留在录音豆里。它一次只能连一台设备，连着这台 Mac 时手机用不了它。" = "Press the recorder and talk, press it again, and the text appears at the cursor. The recording also stays on the recorder. It connects to one device at a time, so your phone cannot use it while it is connected to this Mac.";
+"按一下录音豆开始说，再按一下，字就出现在光标处。录音仍留在录音豆里。Glyph 不会自己去连，要用时在这里或菜单栏里点一下。它一次只能连一台设备，连着这台 Mac 时手机用不了它。" = "Press the recorder and talk, press it again, and the text appears at the cursor. The recording also stays on the recorder. Glyph never connects by itself. When you want to use it, click here or in the menu bar. It connects to one device at a time, so your phone cannot use it while it is connected to this Mac.";
 "用录音豆说话" = "Talk into the recorder";
 "soundcore Work，飞书版也可以" = "soundcore Work, also the Feishu edition";
 "连接录音豆" = "Connect the Recorder";
+"取消连接录音豆" = "Stop Connecting";
+"断开录音豆" = "Disconnect the Recorder";
+"没找到录音豆" = "The recorder was not found";
+"没找到录音豆。放近一点，或先和手机断开，再连一次" = "Recorder not found. Bring it closer or disconnect it from the phone, then try again";
 "正在找录音豆" = "Looking for the recorder";
 "把它放近一点。它连着手机时，这里找不到它" = "Bring it closer. While it is connected to a phone, it cannot be found here";
 "正在连接录音豆" = "Connecting to the recorder";
