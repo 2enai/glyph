@@ -281,7 +281,13 @@ extension SelfTest {
 
         let spec = ModelSpec.asrSmall
         await click(find("AXButton", beside: spec.id), "delete button")
-        check("delete removes the model", !app.store.isInstalled(spec) && !app.installed.contains(spec.id))
+        check("delete asks first", app.store.isInstalled(spec))
+        if let button = find("AXButton", "删除模型") { AXUIElementPerformAction(button.element, kAXPressAction as CFString) } else { missing("delete model button") }
+        await check("delete removes the model", within: 1.5) { !app.store.isInstalled(spec) && !app.installed.contains(spec.id) }
+        app.dictation.start()
+        check("the other model steps in", phase == .recording && app.usableEngine == .qwenLarge, "\(phase)")
+        app.dictation.cancel()
+        app.remove(.asrLarge)
         app.dictation.start()
         check("without a model it says so", phase == .failed("识别模型还没下载，打开 Glyph 设置下载"), "\(phase)")
         await wait(4) { phase == .idle }

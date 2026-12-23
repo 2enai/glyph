@@ -120,7 +120,25 @@ public enum Loudness {
         }
         let loud = levels(speech).sorted()
         guard let peak = levels(tail).max(), !loud.isEmpty else { return true }
-        return peak < max(0.0015, loud[loud.count * 9 / 10] * 0.1) * (strictly ? 0.5 : 1)
+        let voice = loud[loud.count * 9 / 10], lull = loud.count * 3 / 100
+        if peak < max(0.0015, voice * 0.1) * (strictly ? 0.5 : 1) { return true }
+        // Next to a fan or a road it never gets that quiet. Then silence is what sounds like the lulls
+        // between the words. The rumble below the voice comes and goes, so it does not count.
+        guard peak < min(loud[lull] * 2, voice * 0.4) else { return false }
+        let background = levels(withoutRumble(speech)[...]).sorted()[lull]
+        return levels(withoutRumble(tail)[...]).max()! < background * (strictly ? 1.15 : 1.25)
+    }
+    /// Takes away what lies below 300 Hz.
+    private static func withoutRumble(_ samples: ArraySlice<Float>) -> [Float] {
+        let keep: Float = 1 / (1 + 2 * .pi * 300 / 16_000)
+        var last = samples.first ?? 0, once: Float = 0, twice: Float = 0
+        return samples.map { sample in
+            let before = once
+            once = keep * (once + sample - last)
+            twice = keep * (twice + once - before)
+            last = sample
+            return twice
+        }
     }
     /// True when somebody spoke and stopped at least a quarter of a second ago.
     public static func hasGoneQuiet(_ samples: [Float]) -> Bool {

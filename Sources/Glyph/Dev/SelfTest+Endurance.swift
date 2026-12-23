@@ -191,6 +191,25 @@ extension SelfTest {
         check("Apple's engine frees the big model", both - memory() > 0.5, String(format: "%.2f to %.2f GB", both, memory()))
         prefs.engine = .qwenSmall
 
+        // The chosen model is not there, another one is.
+        let store = ModelStore(root: URL(fileURLWithPath: folder + "/models")), small = ModelSpec.asrSmall
+        try? FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: app.store.directory(small), to: store.directory(small))
+        prefs.engine = .qwenLarge
+        let second = DictationController(prefs: prefs, store: store)
+        second.simulatedAudio = audio
+        delivered = []
+        second.deliverOverride = { delivered.append($0); return .inserted }
+        second.start()
+        await wait(8) { second.recorder.count >= audio.count }
+        second.finish()
+        await wait(20) { !second.phase.isBusy }
+        check("another model steps in", delivered == [expected], "\(delivered) \(second.phase)")
+        try? store.remove(small)
+        second.start()
+        check("without any it says so", second.phase == .failed("识别模型还没下载，打开 Glyph 设置下载"), "\(second.phase)")
+        prefs.engine = .qwenSmall
+
         dictation.deliverOverride = { _ in .copied }
         prefs.livePreview = false
         prefs.keepHistory = false

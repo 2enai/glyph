@@ -68,7 +68,9 @@ final class AppState {
     var isReady: Bool {
         microphone == .authorized && accessibility && engineReady && !(dictationConflict && prefs.trigger == .control)
     }
-    var engineReady: Bool { prefs.engine.spec.map { installed.contains($0.id) } ?? true }
+    var engineReady: Bool { usableEngine != nil }
+    /// Not always the chosen one, see `EngineChoice.usable`.
+    var usableEngine: EngineChoice? { prefs.engine.usable { installed.contains($0.id) } }
 
     // MARK: Triggers
 
@@ -215,6 +217,7 @@ final class AppState {
     func remove(_ spec: ModelSpec) {
         try? store.remove(spec)
         refreshModels()
+        dictation.preload()
     }
 
     // MARK: Login item

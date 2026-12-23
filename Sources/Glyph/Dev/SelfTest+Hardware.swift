@@ -18,7 +18,9 @@ extension SelfTest {
                 let asked = Date()
                 try await recorder.start(session: i, deviceUID: uid)
                 await wait(3) { recorder.count > 0 }
-                note(String(format: "     first sound after %.2fs", Date().timeIntervalSince(asked)))
+                let first = Date().timeIntervalSince(asked)
+                await wait(2) { recorder.samples(from: 0).contains { $0 != 0 } }
+                note(String(format: "     brings something after %.2fs, sound after %.2fs", first, Date().timeIntervalSince(asked)))
                 await pause(1)
                 let heard = recorder.samples(from: 0)
                 let stopping = Date()

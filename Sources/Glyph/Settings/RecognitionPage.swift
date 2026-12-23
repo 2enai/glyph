@@ -4,6 +4,7 @@ import SwiftUI
 struct RecognitionPage: View {
     let app: AppState
     @Bindable var prefs: Preferences
+    @State private var removing: ModelSpec?
 
     var body: some View {
         Sheet(title: Page.recognition.title) {
@@ -12,7 +13,7 @@ struct RecognitionPage: View {
                 engine(.qwenSmall, "Qwen3-ASR 0.6B", "快一倍，占用更少，偶尔听错英文术语")
                 engine(.apple, "苹果系统识别", "不用下载模型，中英夹杂时错得多")
                 if let spec = prefs.engine.spec, !app.installed.contains(spec.id) {
-                    Line("需要下载模型") { DownloadControl(app: app, spec: spec) }
+                    Line("需要下载模型", app.usableEngine?.spec.map { "下载好以前先用 \($0.id)" }) { DownloadControl(app: app, spec: spec) }
                 }
                 if prefs.engine == .apple {
                     Choice("主要语言", selection: $prefs.appleLocale, options: [
@@ -38,7 +39,7 @@ struct RecognitionPage: View {
                 ForEach(ModelSpec.all) { spec in
                     Line("\(spec.id)", "\(spec.sizeText)") {
                         if app.installed.contains(spec.id) {
-                            Button("删除") { app.remove(spec) }
+                            Button("删除") { removing = spec }
                         } else {
                             DownloadControl(app: app, spec: spec)
                         }
@@ -49,6 +50,9 @@ struct RecognitionPage: View {
                 ])
             }
         }
+        .confirmationDialog("删除这个模型？", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, presenting: removing) { spec in
+            Button("删除模型", role: .destructive) { app.remove(spec) }
+        } message: { Text("再用 \($0.id) 要重新下载 \($0.sizeText)。") }
         // Load now, so the first sentence after a change is not the slow one.
         .onChange(of: prefs.engine) { app.dictation.preload() }
         .onChange(of: prefs.appleLocale) { app.dictation.preload() }

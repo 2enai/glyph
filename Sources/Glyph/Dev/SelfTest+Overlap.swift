@@ -64,6 +64,23 @@ extension SelfTest {
         dictation.recover()
         await wait(10) { !phase.isBusy }
 
+        // A headset that brings zeros at first. Nobody has to hear this.
+        for sound in [Sounds.start, Sounds.stop] { sound.volume = 0 }
+        app.prefs.sounds = true
+        dictation.simulatedAudio = [Float](repeating: 0, count: 12_800) + audio
+        dictation.start()
+        await pause(0.5)
+        check("no start sound before the microphone hears", phase == .recording && !Sounds.start.isPlaying)
+        check("then it comes", await wait(1.5) { Sounds.start.isPlaying })
+        dictation.cancel()
+        dictation.simulatedAudio = [Float](repeating: 0, count: 80_000)
+        await wait(3) { !Sounds.start.isPlaying }
+        dictation.start()
+        check("a muted one does not hold it up for good", await wait(3) { Sounds.start.isPlaying })
+        dictation.cancel()
+        app.prefs.sounds = false
+        dictation.simulatedAudio = audio
+
         // A clipboard of its own, so that nobody's is touched.
         let board = NSPasteboard(name: .init("com.2en.glyph.selftest"))
         func put(_ text: String) { board.clearContents(); board.setString(text, forType: .string) }

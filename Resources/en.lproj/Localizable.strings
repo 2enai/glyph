@@ -88,6 +88,7 @@
 "苹果系统识别" = "Apple";
 "不用下载模型，中英夹杂时错得多" = "Nothing to download, weak at mixed Chinese and English";
 "需要下载模型" = "Needs a model";
+"下载好以前先用 %@" = "Until it is here, %@ is used";
 "主要语言" = "Main language";
 "普通话（可夹英文）" = "Mandarin (with some English)";
 "粤语" = "Cantonese";
@@ -104,6 +105,9 @@
 "用 React 写 component" = "用 React 写 component";
 "模型文件" = "Model files";
 "删除" = "Delete";
+"删除这个模型？" = "Delete this model?";
+"删除模型" = "Delete Model";
+"再用 %@ 要重新下载 %@。" = "To use %@ again, you have to download %@.";
 "下载源" = "Download from";
 "自动选快的" = "Fastest";
 "暂停" = "Pause";

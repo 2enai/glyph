@@ -96,14 +96,17 @@ final class DictationController {
         }
     }
 
+    private var usableEngine: EngineChoice? { prefs.engine.usable(store.isInstalled) }
+    private var engine: EngineChoice { usableEngine ?? prefs.engine }
+
     // MARK: Commands
 
     /// Loads models ahead of time so the first dictation is as fast as the rest.
     func preload() {
-        if let spec = prefs.engine.spec, !store.isInstalled(spec) { return }
+        guard usableEngine != nil else { return }
         preloads += 1
         Task {
-            try? await service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale)
+            try? await service.warmUp(engine: engine, appleLocale: prefs.appleLocale)
             if prefs.polish, !wasWarned { await service.warmUpPolisher() }
             preloads -= 1
             scheduleUnload()
@@ -136,7 +139,7 @@ final class DictationController {
         stopFlag = Flag()
         set(.recording)
         // The microphone takes a moment as well.
-        Task { try? await service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale) }
+        Task { try? await service.warmUp(engine: engine, appleLocale: prefs.appleLocale) }
         Task {
             try? await Task.sleep(for: .seconds(maxDuration))
             if current == session { finish() }
@@ -158,16 +161,27 @@ final class DictationController {
                     TextInserter.prepare()
                 }
                 guard current == session, phase == .recording else { await recorder.stop(session: current); return }
-                if prefs.sounds { Sounds.start.play() }
                 listenTask = Task { await listen(current) }
+                if prefs.sounds, await hears(current) { Sounds.start.play() }
             } catch {
                 if current == session { fail(error.localizedDescription) }
             }
         }
     }
 
+    /// The sound says "talk now". A wireless headset takes a moment before it brings anything, and may
+    /// begin with zeros. One that is muted brings nothing else.
+    private func hears(_ current: Int) async -> Bool {
+        let asked = Date()
+        while recorder.count == 0 || Date().timeIntervalSince(asked) < 2 && !recorder.samples(from: 0).contains(where: { $0 != 0 }) {
+            try? await Task.sleep(for: .milliseconds(20))
+            guard current == session, phase == .recording else { return false }
+        }
+        return true
+    }
+
     private func hasModel() -> Bool {
-        guard let spec = prefs.engine.spec, !store.isInstalled(spec) else { return true }
+        guard usableEngine == nil else { return true }
         fail(L("识别模型还没下载，打开 Glyph 设置下载"))
         return false
     }
@@ -311,7 +325,7 @@ final class DictationController {
         _ samples: [Float], onPartial: (@Sendable (String) -> Void)? = nil, stop: Flag? = nil
     ) async throws -> String {
         try await service.transcribe(
-            samples, engine: prefs.engine, appleLocale: prefs.appleLocale, vocabulary: prefs.vocabulary,
+            samples, engine: engine, appleLocale: prefs.appleLocale, vocabulary: prefs.vocabulary,
             onPartial: onPartial, shouldStop: { stop?.isRaised ?? false })
     }
 
@@ -339,7 +353,7 @@ final class DictationController {
     /// While the user talks: load models, settle long parts, refresh the live text.
     private func listen(_ current: Int) async {
         do {
-            try await service.warmUp(engine: prefs.engine, appleLocale: prefs.appleLocale)
+            try await service.warmUp(engine: engine, appleLocale: prefs.appleLocale)
         } catch {
             if current == session, phase == .recording {
                 keepUnfinished()

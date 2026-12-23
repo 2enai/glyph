@@ -12,6 +12,12 @@ enum EngineChoice: String, Codable, CaseIterable {
         case .apple: nil
         }
     }
+
+    /// Itself, or while its model is not there, one that is.
+    func usable(_ isInstalled: (ModelSpec) -> Bool) -> EngineChoice? {
+        if spec.map(isInstalled) ?? true { return self }
+        return Self.allCases.first { $0.spec.map(isInstalled) ?? false }
+    }
 }
 
 /// Owns the models and runs one inference at a time.

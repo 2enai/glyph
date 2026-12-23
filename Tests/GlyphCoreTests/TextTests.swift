@@ -371,6 +371,20 @@ import Testing
         #expect(Segmenter.continuing("可以先给客户看。", like: "可以") == "可以先给客户看。")
         #expect(Segmenter.continuing("Shoulder", like: "should") == "Shoulder")
     }
+    @Test func noticesItNextToAFanAsWell() {
+        /// Two seconds of words with short lulls between them.
+        let words = (0..<8).flatMap { _ in noise(0.2, 0.07) + noise(0.05, 0.0005) }
+        func fan(_ samples: [Float]) -> [Float] {
+            var rumble: Float = 0
+            return samples.map { rumble = 0.97 * rumble + Float.random(in: -0.0035...0.0035); return $0 + rumble }
+        }
+        let silence = [Float](repeating: 0, count: 8_000)
+        #expect(Loudness.hasGoneQuiet(fan(words + silence)))
+        #expect(!Loudness.hasGoneQuiet(fan(words + silence.prefix(3_000))))
+        #expect(!Loudness.hasGoneQuiet(fan(silence + silence + silence)))
+        // Soft, but to be heard above it.
+        #expect(!Loudness.hasGoneQuiet(fan(words + silence.prefix(4_000) + noise(0.1, 0.03))))
+    }
     @Test func noticesThatSomebodyStopped() {
         let quiet = noise(1, 0.0005), speech = noise(1, 0.1)
         #expect(Loudness.hasGoneQuiet(speech + quiet))
