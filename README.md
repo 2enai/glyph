@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/icon.png" width="128" alt="An ink ring above a valley in fog"></p>
 
-# Glyph
+<h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/name-dark.png"><img src="docs/name.png" width="190" alt="Glyph"></picture></h1>
 
 **Give voice a shape.** Voice input for the Mac that works in any app and runs entirely on your machine.
 

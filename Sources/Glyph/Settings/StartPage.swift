@@ -44,7 +44,8 @@ struct StartPage: View {
                     if let state {
                         Text(state).font(.system(size: 21, weight: .light))
                     } else {
-                        Text(verbatim: "Glyph").font(.system(size: 34, weight: .light)).kerning(0.6)
+                        // Kerning also follows the last letter, so the start gets the same.
+                        Text(verbatim: "GLYPH").font(.custom("Avenir-Light", fixedSize: 29)).kerning(11).padding(.leading, 11)
                     }
                     Text(talkHint).font(.system(size: 12)).opacity(0.55)
                         .multilineTextAlignment(.center).frame(maxWidth: 150)

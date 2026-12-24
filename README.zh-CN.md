@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/icon.png" width="128" alt="雾谷上方的墨迹圆环"></p>
 
-# Glyph
+<h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/name-dark.png"><img src="docs/name.png" width="190" alt="Glyph"></picture></h1>
 
 **让声音拥有形状。** Mac 上的全局语音输入，在任何 app 里都能用，全部在本机运行。
 
