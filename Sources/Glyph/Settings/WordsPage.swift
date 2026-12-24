@@ -38,9 +38,10 @@ struct WordsPage: View {
             }
         }
         .onAppear { text = prefs.vocabulary.joined(separator: "\n") }
-        .onChange(of: text) {
-            prefs.vocabulary = text.split(whereSeparator: \.isNewline)
-                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        .onChange(of: text) { prefs.vocabulary = Preferences.words(in: text) }
+        // Added from the menu while this page is open.
+        .onChange(of: prefs.vocabulary) {
+            if prefs.vocabulary != Preferences.words(in: text) { text = prefs.vocabulary.joined(separator: "\n") }
         }
     }
 

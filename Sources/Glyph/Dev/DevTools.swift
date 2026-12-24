@@ -231,24 +231,32 @@ enum DevTools {
         UserDefaults.standard.removePersistentDomain(forName: "glyph.shots")
     }
 
-    /// Opens the menu bar menu for a moment, in front of everything.
+    /// Opens the menu bar menu and those inside it for a moment, in front of everything.
     private static func menuShots(to folder: String, app: AppState) async {
         let delegate = AppDelegate(app: app)
         app.dictation.stage(.idle, cancelled: "明天的 meeting 改到下午三点，你跟 design team 说一声。")
-        for dark in [false, true] {
-            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            let menu = NSMenu()
-            delegate.menuNeedsUpdate(menu)
+        app.prefs.history += [
+            "Can you rename the staging branch before lunch?", "这个按钮的圆角再小一点，hover 的颜色也太深了。", "Let’s move the standup to 10:30.",
+            "把昨天的数据导出来，发一份给 finance。", "Looks good, ship it.", "新的 icon 我看过了，可以。",
+        ].map { HistoryItem(text: $0) }
+        func shoot(_ menu: NSMenu, _ name: String) {
             let picture = Timer(timeInterval: 0.4, repeats: false) { _ in
                 MainActor.assumeIsolated {
                     if let window = NSApp.windows.first(where: { $0.isVisible && $0.level == .popUpMenu }), let view = window.contentView {
-                        capture(view, "\(folder)/menu-\(dark ? "dark" : "light").png")
+                        capture(view, "\(folder)/\(name).png")
                     } else { print("no menu window among \(NSApp.windows.map { "\(type(of: $0)) \($0.level.rawValue)" })") }
                     menu.cancelTrackingWithoutAnimation()
                 }
             }
             RunLoop.main.add(picture, forMode: .common)
             menu.popUp(positioning: nil, at: NSPoint(x: 300, y: 700), in: nil)
+        }
+        for dark in [false, true] {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let menu = NSMenu()
+            delegate.menuNeedsUpdate(menu)
+            shoot(menu, "menu-\(dark ? "dark" : "light")")
+            for item in menu.items where !dark { if let inner = item.submenu { shoot(inner, "menu-\(item.identifier!.rawValue)") } }
         }
     }
 

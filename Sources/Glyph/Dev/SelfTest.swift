@@ -43,6 +43,7 @@ enum SelfTest {
             switch section {
             case "typing": await typing()
             case "settings": await settings()
+            case "menu": await menuBar()
             case "apps": await apps()
             case "endurance": await endurance()
             case "hardware": await hardware()

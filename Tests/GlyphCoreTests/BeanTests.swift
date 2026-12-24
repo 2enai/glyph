@@ -12,13 +12,14 @@ private final class FakeBean {
     var outbox: [Data] = []
     private let pair = P256.KeyAgreement.PrivateKey()
     private var session = Data()
-    private let fileKey = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+    // Always the same: one packet in 256 opened with the wrong key looks right by chance.
+    private let fileKey = Data(1...32)
     /// Finished recordings are sent with a key of their own.
-    private let oldKey = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+    private let oldKey = Data(101...132)
     var saved: [Data] = []
     var fetched: [UInt8]?
     var isDeaf = false
-    private let nonce = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
+    private let nonce = Data(1...16)
     private var claim: [UInt8] = []
 
     init(needsOwner: Bool, owner: Bean.Ownership? = nil) { (self.needsOwner, self.owner) = (needsOwner, owner) }

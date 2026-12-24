@@ -194,49 +194,17 @@ extension SelfTest {
         let prefs = app.prefs
         let board = NSPasteboard.general
 
-        // The menu bar menu, the way it is opened and used.
-        let menu = NSMenu()
-        func item(_ title: String) -> Int? {
-            delegate.menuNeedsUpdate(menu)
-            return menu.items.firstIndex { $0.title.hasPrefix(title) }
-        }
-        func entry(_ action: String) -> Int? {
-            delegate.menuNeedsUpdate(menu)
-            return menu.items.firstIndex { $0.identifier?.rawValue == action }
-        }
-        prefs.history = [HistoryItem(text: "菜单里的上一条")]
-        if let i = item("菜单里的上一条") { menu.performActionForItem(at: i) }
-        check("menu: copy the last text", board.string(forType: .string) == "菜单里的上一条")
-        check("menu: every line has an icon", menu.items.allSatisfy { $0.isSeparatorItem || $0.image != nil })
-        let long = String(repeating: "帮我把这个 PR merge 到 main branch，\n", count: 500)
-        prefs.history = [HistoryItem(text: long)]
-        _ = item("")
-        let start = Date()
-        delegate.menuNeedsUpdate(menu)
-        let took = Date().timeIntervalSince(start)
-        check("menu: stays narrow", menu.size.width < 300 && took < 0.1, "\(menu.size.width) points, \(took) s")
-        if let i = entry("copyLast") {
-            check("menu: a long text is cut", menu.items[i].title.hasSuffix("…") && !menu.items[i].title.contains("\n"), menu.items[i].title)
-            menu.performActionForItem(at: i)
-        }
-        check("menu: but copied whole", board.string(forType: .string) == long)
-        if let i = item("开始说话") { menu.performActionForItem(at: i) }
-        check("menu: start", await started())
-        await pause(0.3)
-        if let i = item("完成") { menu.performActionForItem(at: i) }
-        check("menu: finish", phase != .recording)
-        app.dictation.cancel()
-        app.dictation.start()
-        await wait(8) { app.dictation.liveText.count > 5 }
-        check("menu: nothing to recover while talking", entry("recover") == nil)
-        app.dictation.cancel()
-        check("menu: shows what was cancelled", entry("recover").map { menu.items[$0].title.hasPrefix("明天") } == true, "\(menu.items.map(\.title))")
-        var recovered = ""
-        app.dictation.deliverOverride = { recovered = $0; return .inserted }
-        if let i = entry("recover") { menu.performActionForItem(at: i) }
-        await wait(8) { !phase.isBusy }
-        app.dictation.deliverOverride = nil
-        check("menu: recovers it", recovered.hasPrefix("明天") && entry("recover") == nil, recovered)
+        // The menu bar menu, as far as it opens windows. The rest is in the section `menu`.
+        answer("新词一", "取消")
+        choose("addWord", in: "words")
+        check("menu: a word can be left out", !prefs.vocabulary.contains("新词一"))
+        answer(" 新词二 ", "添加")
+        choose("addWord", in: "words")
+        check("menu: a word can be added", prefs.vocabulary.last == "新词二", "\(prefs.vocabulary)")
+        prefs.vocabulary.removeLast()
+        choose("openWords", in: "words")
+        check("menu: opens the vocabulary", await wait(2) { app.page == .words && delegate.window?.isVisible == true }, "\(app.page)")
+        delegate.window?.close()
         await openFromMenuBar()
         let front = await wait(2) { NSApp.isActive && delegate.window?.isKeyWindow == true }
         check("menu: settings opens the window in front", front, "window \(delegate.window != nil), active \(NSApp.isActive), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")")
@@ -248,6 +216,15 @@ extension SelfTest {
         window.title = "Glyph 自测中"
         await pause(0.4)
 
+        await open(.start)
+        let before = window
+        choose("openWords", in: "words")
+        check("menu: the vocabulary comes up in the open window", app.page == .words && window === before, "\(app.page)")
+        await pause(0.6)
+        prefs.addWords("新词三")
+        await pause(0.3)
+        check("words: the page shows one that was just added", nodes().contains { $0.role == "AXTextArea" && $0.value.hasSuffix("新词三") })
+        prefs.vocabulary.removeLast()
         await open(.start)
         await click(find("AXButton", "开始说话"), "talk button")
         check("talk button starts", phase == .recording)
@@ -441,8 +418,8 @@ extension SelfTest {
         await choose("English", beside: "界面语言")
         check("language: English at once", prefs.language == .english && find("AXButton", "Vocabulary") != nil
             && find("AXStaticText", "Play a sound at start and finish") != nil)
-        check("language: English menus", item("Settings…") != nil && NSApp.mainMenu?.items.last?.submenu?.title == "Window",
-              "\(menu.items.map(\.title)) \(NSApp.mainMenu?.items.map { $0.submenu?.title ?? "-" } ?? [])")
+        check("language: English menus", line("openSettings")?.title == "Settings…" && NSApp.mainMenu?.items.last?.submenu?.title == "Window",
+              "\(menu().items.map(\.title)) \(NSApp.mainMenu?.items.map { $0.submenu?.title ?? "-" } ?? [])")
         DevTools.capture(window.contentView!, "\(folder)/general-english.png")
         await choose("简体中文", beside: "Language")
         check("language: Chinese at once", prefs.language == .chinese && find("AXButton", "常用词") != nil && find("AXStaticText", "界面语言") != nil)

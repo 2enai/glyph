@@ -144,6 +144,14 @@ final class Preferences {
 
     func learn(_ correction: Correction) { corrections = Corrections.adding(correction, to: corrections) }
 
+    /// One per line. Those that are there already stay where they are.
+    func addWords(_ text: String) {
+        for word in Self.words(in: text) where !vocabulary.contains(word) { vocabulary.append(word) }
+    }
+    static func words(in text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
     func remember(_ text: String, raw: String) {
         guard keepHistory else { return }
         history.insert(HistoryItem(text: text, raw: raw == text ? nil : raw), at: 0)

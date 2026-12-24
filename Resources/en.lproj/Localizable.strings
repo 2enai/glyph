@@ -5,7 +5,12 @@
 "完成设置…" = "Finish Setup…";
 "开始说话" = "Start Talking";
 "完成" = "Finish";
-"复制上一条" = "Copy the Last Text";
+"更多历史" = "More History";
+"全部历史…" = "All History…";
+"添加常用词…" = "Add a Word…";
+"全部常用词…" = "All Words…";
+"添加常用词" = "Add to Vocabulary";
+"人名、产品名、技术词，写成你想要的样子" = "A name or a term, spelled the way you want it";
 "找回刚才没输入的话" = "Recover Last Dictation";
 "设置…" = "Settings…";
 "退出 Glyph" = "Quit Glyph";

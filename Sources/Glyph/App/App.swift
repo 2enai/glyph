@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         // Granting access happens in System Settings, which covers our window. Come back when done.
         app.onAccessibilityGranted = { [weak self] in
-            if self?.window?.isVisible == true { self?.bringWindowForward() }
+            if self?.window?.isVisible == true { self?.bringForward(self?.window) }
         }
         app.bean.onState = { [weak self] in self?.recorderChanged($0) }
         app.startTriggers()
@@ -88,66 +88,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    // MARK: Menu
+    // MARK: Windows
 
-    /// What the user said is shown as it is, with an icon for what a click does.
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        app.refreshPermissions()
-        menu.removeAllItems()
-        func add(_ title: String, _ icon: NSImage?, _ action: Selector, key: String = "", hint: String? = nil) {
-            let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            entry.target = self
-            entry.image = icon
-            entry.identifier = NSUserInterfaceItemIdentifier(NSStringFromSelector(action))
-            if let hint {
-                entry.toolTip = hint
-                entry.setAccessibilityLabel("\(hint): \(title)")
-            }
-            menu.addItem(entry)
-        }
-        func symbol(_ name: String) -> NSImage? {
-            NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-        }
-        if !app.isReady {
-            add(L("完成设置…"), symbol("exclamationmark.circle"), #selector(openStart))
-            menu.addItem(.separator())
-        }
-        let isRecording = app.dictation.phase == .recording
-        add(isRecording ? L("完成") : L("开始说话"), menuBarImage(active: isRecording, size: 15), #selector(toggle))
-        if let words = app.dictation.unfinished?.text, !app.dictation.phase.isBusy {
-            let what = L("找回刚才没输入的话")
-            add(words.isEmpty ? what : MenuText.fit(words), symbol("arrow.uturn.backward"), #selector(recover), hint: words.isEmpty ? nil : what)
-        }
-        if let last = app.prefs.history.first { add(MenuText.fit(last.text), symbol("doc.on.doc"), #selector(copyLast), hint: L("复制上一条")) }
-        menu.addItem(.separator())
-        let recorder = symbol("dot.radiowaves.left.and.right")
-        switch app.bean.state {
-        case .ready: add(L("断开录音豆"), recorder, #selector(disconnectRecorder))
-        case .searching, .connecting: add(L("取消连接录音豆"), recorder, #selector(disconnectRecorder))
-        default: add(L("连接录音豆"), recorder, #selector(connectRecorder))
-        }
-        add(L("设置…"), symbol("gearshape"), #selector(openSettings), key: ",")
-        add(L("退出 Glyph"), symbol("power"), #selector(quit), key: "q")
-    }
-
-    @objc private func openStart() { showSettings(.start) }
-    @objc private func openSettings() { showSettings() }
-    @objc private func quit() { NSApp.terminate(nil) }
-    @objc private func toggle() { app.dictation.toggle() }
-    @objc private func recover() { app.dictation.recover() }
-    @objc private func copyLast() {
-        guard let text = app.prefs.history.first?.text else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
-
-    @objc private func disconnectRecorder() { app.bean.disconnect() }
-    @objc private func connectRecorder() {
+    func connectRecorder() {
         switch app.bean.state {
         // It got there while the menu was open.
         case .ready, .searching, .connecting: break
-        case .choosing, .free, .waitingForButton: showRecorder()
+        case .choosing, .free, .waitingForButton: turn(to: .device)
         default:
             isAwaitingRecorder = true
             app.bean.connect()
@@ -166,26 +113,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .notFound: app.dictation.tell(L("没找到录音豆。放近一点，或先和手机断开，再连一次"))
         case .off: break
         // The page says what to do next.
-        default: showRecorder()
+        default: turn(to: .device)
         }
     }
 
-    private func showRecorder() {
-        guard let window, window.isVisible || window.isMiniaturized else { return showSettings(.device) }
-        app.page = .device
+    /// In the window that is open already, if there is one.
+    func turn(to page: Page) {
+        guard let window, window.isVisible || window.isMiniaturized else { return showSettings(page) }
+        app.page = page
         window.deminiaturize(nil)
-        bringWindowForward()
+        bringForward(window)
     }
 
     /// Whatever is being edited in an open window stays.
-    private func showSettings() {
+    func showSettings() {
         app.refreshPermissions()
         guard let window, window.isVisible || window.isMiniaturized else { return showSettings(app.isReady ? .recognition : .start) }
         window.deminiaturize(nil)
-        bringWindowForward()
+        bringForward(window)
     }
 
-    private func showSettings(_ page: Page) {
+    func showSettings(_ page: Page) {
         app.page = page
         window?.delegate = nil
         window?.close()
@@ -195,10 +143,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.delegate = self
         window.center()
         self.window = window
-        bringWindowForward()
+        bringForward(window)
     }
 
-    private func bringWindowForward() {
+    func bringForward(_ window: NSWindow?) {
         window?.makeKeyAndOrderFront(nil)
         // Shows the window even if macOS refuses to activate us.
         window?.orderFrontRegardless()
@@ -210,7 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 try? await Task.sleep(for: .milliseconds(50))
                 if NSApp.isActive { break }
             }
-            window?.makeKeyAndOrderFront(nil)
+            // It may be closed by now.
+            if window?.isVisible == true { window?.makeKeyAndOrderFront(nil) }
         }
     }
 
@@ -244,21 +193,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         edit.submenu = menu
         main.items = [app, edit, file]
         return main
-    }
-}
-
-/// Keeps the menu narrow whatever was said.
-enum MenuText {
-    static let width: CGFloat = 170
-
-    static func fit(_ text: String) -> String {
-        let font = NSFont.menuFont(ofSize: 0)
-        func isWide(_ s: String) -> Bool { (s as NSString).size(withAttributes: [.font: font]).width > width }
-        // More never fits, and a dictation can be ten minutes long.
-        let line = text.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard isWide(line) || text.count > 200 else { return line }
-        var short = line
-        while !short.isEmpty, isWide(short + "…") { short.removeLast() }
-        return short.trimmingCharacters(in: .whitespaces) + "…"
     }
 }

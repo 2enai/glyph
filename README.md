@@ -59,7 +59,7 @@ After that Glyph lives in the menu bar. To get the window back, open Glyph again
 | push to talk | hold the second press, let go to finish |
 | cancel | press esc |
 | undo a cancel | click your words next to ↩ in the menu bar menu, within five minutes |
-| copy the last text again | click it in the menu bar menu, if Glyph keeps a history |
+| copy something you said | click it in the menu bar menu. The last three are right there, 20 more under **More History** |
 
 Where the text goes:
 
@@ -69,7 +69,9 @@ Where the text goes:
 
 One recording can last up to ten minutes.
 
-**Vocabulary.** Add names and technical terms that often go wrong. A few dozen are enough.
+**The menu bar menu.** Change the microphone, the engine and the writing style there, without opening the settings.
+
+**Vocabulary.** Add names and technical terms that often go wrong: **Vocabulary** in the menu bar menu, then **Add a Word…**. A few dozen are enough.
 
 **Corrections.** When a word still comes out wrong, click **Correct** next to the sentence in **History** and fix it. If it was a misheard word, Glyph offers to remember it and writes it your way from then on.
 
