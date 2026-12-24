@@ -1,7 +1,7 @@
 #!/bin/bash
 # Uses the installed Glyph the way a person does and checks what happens. See CONTRIBUTING.md.
-# Usage: scripts/selftest.sh [endurance] [overlap] [recorder] [menu] [hardware] [typing] [apps] [settings] [speed]
-# speed only measures, so it runs only when asked for.
+# Usage: scripts/selftest.sh [endurance] [overlap] [recorder] [menu] [hardware] [typing] [apps] [settings] [words] [speed]
+# words is a part of settings, and speed only measures. Both run only when asked for.
 # GLYPH_PICTURES=folder keeps a picture of every settings page.
 set -uo pipefail
 

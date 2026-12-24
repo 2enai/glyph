@@ -62,8 +62,9 @@ scripts/selftest.sh typing settings   # some sections
 | `typing` | the shortcut in all variants, and nine kinds of focus |
 | `apps` | TextEdit, Terminal, Chrome and VS Code, each with an empty profile |
 | `settings` | every control in the settings window, and what the menu bar menu opens |
+| `words` | only adding a word from the menu bar icon, which is part of `settings` |
 
-It needs Glyph in `/Applications` with its permissions and models. The last three sections use the screen: leave the keyboard and mouse alone, and they stop by themselves if another app comes to the front. Your settings and history are not touched.
+It needs Glyph in `/Applications` with its permissions and models. The last four sections use the screen: leave the keyboard and mouse alone, and they stop by themselves if another app comes to the front. Your settings and history are not touched.
 
 To try audio files without any of that:
 

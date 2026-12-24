@@ -150,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window?.makeKeyAndOrderFront(nil)
         // Shows the window even if macOS refuses to activate us.
         window?.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
         // Turning from a menu bar app into a regular one takes a moment, and asking to be active
         // before that is ignored. The window would be visible but swallow the first click.
         Task {

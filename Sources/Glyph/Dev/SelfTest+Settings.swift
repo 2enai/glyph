@@ -173,21 +173,45 @@ extension SelfTest {
         }
     }
 
-    static func openFromMenuBar() async {
+    /// Opens the menu with the pointer and clicks one title after the other.
+    static func clickInMenuBar(_ titles: String...) async {
         let back = CGEvent(source: nil)?.location
         let top = NSScreen.screens[0].frame.maxY
         let icon = delegate.item.button?.window?.frame ?? .zero
         note("     menu bar icon at \(Int(icon.midX)),\(Int(top - icon.midY))")
         await pointerClick(CGPoint(x: icon.midX, y: top - icon.midY))
         await pause(0.5)
-        var bar: CFTypeRef?
         let me = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
-        AXUIElementCopyAttributeValue(me, "AXExtrasMenuBar" as CFString, &bar)
-        var place: CGRect?
-        if let bar { place = self.place(of: "设置…", in: bar as! AXUIElement) }
-        check("menu: opens from the menu bar icon", place != nil)
-        if let place { await pointerClick(CGPoint(x: place.midX, y: place.midY)) }
+        for title in titles {
+            var place: CGRect?
+            await wait(1) {
+                var bar: CFTypeRef?
+                AXUIElementCopyAttributeValue(me, "AXExtrasMenuBar" as CFString, &bar)
+                place = bar.flatMap { self.place(of: title, in: $0 as! AXUIElement) }
+                return place != nil
+            }
+            check("menu: \(title) is there", place != nil)
+            guard let place else { break }
+            await pointerClick(CGPoint(x: place.midX, y: place.midY))
+            await pause(0.3)
+        }
         if let back { CGWarpMouseCursorPosition(back) }
+    }
+
+    /// Adding a word, from the menu bar icon to the list.
+    static func words() async {
+        let prefs = app.prefs
+        answer("新词一", "取消", after: 2.5)
+        await clickInMenuBar("常用词", "添加常用词…")
+        // It comes up once the menu has faded out.
+        await wait(3) { NSApp.modalWindow != nil }
+        await wait(3) { NSApp.modalWindow == nil }
+        check("menu: a word can be left out", !prefs.vocabulary.contains("新词一"))
+        answer(" 新词二 ", "添加", after: 2.5)
+        await clickInMenuBar("常用词", "添加常用词…")
+        await wait(3) { prefs.vocabulary.last == "新词二" }
+        check("menu: a word can be added", prefs.vocabulary.last == "新词二", "\(prefs.vocabulary)")
+        prefs.vocabulary.removeLast()
     }
 
     static func settings() async {
@@ -195,17 +219,11 @@ extension SelfTest {
         let board = NSPasteboard.general
 
         // The menu bar menu, as far as it opens windows. The rest is in the section `menu`.
-        answer("新词一", "取消")
-        choose("addWord", in: "words")
-        check("menu: a word can be left out", !prefs.vocabulary.contains("新词一"))
-        answer(" 新词二 ", "添加")
-        choose("addWord", in: "words")
-        check("menu: a word can be added", prefs.vocabulary.last == "新词二", "\(prefs.vocabulary)")
-        prefs.vocabulary.removeLast()
+        await words()
         choose("openWords", in: "words")
         check("menu: opens the vocabulary", await wait(2) { app.page == .words && delegate.window?.isVisible == true }, "\(app.page)")
         delegate.window?.close()
-        await openFromMenuBar()
+        await clickInMenuBar("设置…")
         let front = await wait(2) { NSApp.isActive && delegate.window?.isKeyWindow == true }
         check("menu: settings opens the window in front", front, "window \(delegate.window != nil), active \(NSApp.isActive), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")")
         guard delegate.window != nil else { return }

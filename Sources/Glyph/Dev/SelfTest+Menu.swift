@@ -106,12 +106,13 @@ extension SelfTest {
     }
 
     /// Answers the small question about a new word, which holds up everything else while it is open.
-    static func answer(_ text: String, _ button: String) {
+    static func answer(_ text: String, _ button: String, after delay: Double) {
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
-        let timer = Timer(timeInterval: 0.6, repeats: false) { _ in
+        let timer = Timer(timeInterval: delay, repeats: false) { _ in
             MainActor.assumeIsolated {
                 guard let window = NSApp.modalWindow, let content = window.contentView else { return check("the question is on screen", false) }
                 DevTools.capture(content, "\(folder)/word.png")
+                check("the question has the keyboard", NSApp.isActive && window.isKeyWindow, "active \(NSApp.isActive), key \(window.isKeyWindow)")
                 if let editor = window.firstResponder as? NSTextView { editor.insertText(text, replacementRange: editor.selectedRange()) }
                 all(content).compactMap { $0 as? NSButton }.first { $0.title == button }?.performClick(nil)
             }
