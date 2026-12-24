@@ -1,13 +1,15 @@
+import CoreGraphics
 import Foundation
 import GlyphCore
 import Observation
 
 enum TriggerKey: String, Codable, CaseIterable {
-    case control, option, rightCommand, rightOption, off
+    case control, fn, option, rightCommand, rightOption, off
 
     var title: String {
         switch self {
         case .control: "Control ⌃"
+        case .fn: L("Fn（地球键）")
         case .option: "Option ⌥"
         case .rightCommand: L("右 Command ⌘")
         case .rightOption: L("右 Option ⌥")
@@ -18,6 +20,7 @@ enum TriggerKey: String, Codable, CaseIterable {
     var name: String {
         switch self {
         case .control: "Control"
+        case .fn: "Fn"
         case .option: "Option"
         case .rightCommand: L("右 Command")
         case .rightOption: L("右 Option")
@@ -28,12 +31,24 @@ enum TriggerKey: String, Codable, CaseIterable {
     var keyCodes: Set<Int64> {
         switch self {
         case .control: [59, 62]
+        case .fn: [63]
         case .option: [58, 61]
         case .rightCommand: [54]
         case .rightOption: [61]
         case .off: []
         }
     }
+    var flag: CGEventFlags {
+        switch self {
+        case .control: .maskControl
+        case .fn: .maskSecondaryFn
+        case .option, .rightOption: .maskAlternate
+        case .rightCommand: .maskCommand
+        case .off: []
+        }
+    }
+    /// The others are pressed all the time on the way to a shortcut.
+    var canTapOnce: Bool { [.fn, .rightCommand, .rightOption].contains(self) }
 }
 
 /// One button on one external device.
@@ -83,7 +98,15 @@ final class Preferences {
     var interface: Language { language ?? .preferred() }
     @ObservationIgnored var onLanguageChange = {}
 
-    var trigger: TriggerKey { didSet { save(trigger, "trigger") } }
+    var trigger: TriggerKey {
+        didSet {
+            save(trigger, "trigger")
+            if trigger != oldValue { tapsOnce = trigger == .fn }
+        }
+    }
+    var tapsOnce: Bool { didSet { save(tapsOnce, "tapsOnce") } }
+    /// Whether one tap is enough to start.
+    var startsWithOneTap: Bool { tapsOnce && trigger.canTapOnce }
     var engine: EngineChoice { didSet { save(engine, "engine") } }
     var appleLocale: String { didSet { save(appleLocale, "appleLocale") } }
     var polish: Bool { didSet { save(polish, "polish") } }
@@ -119,6 +142,7 @@ final class Preferences {
             defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? fallback
         }
         trigger = load("trigger", .control)
+        tapsOnce = load("tapsOnce", false)
         engine = load("engine", .qwenLarge)
         appleLocale = load("appleLocale", "zh-CN")
         polish = load("polish", true)

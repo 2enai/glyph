@@ -70,10 +70,10 @@ struct StartPage: View {
         VStack(spacing: 18) {
             Text("在任何 app 里都能用了").font(.system(size: 12)).opacity(0.55)
             HStack(alignment: .top, spacing: 0) {
-                let key = app.prefs.trigger
-                shortcut("开始说话", key == .off ? L("按外接设备的按钮") : L("连按两下 \(key.name)"))
+                let key = app.prefs.trigger, once = app.prefs.startsWithOneTap
+                shortcut("开始说话", key == .off ? L("按外接设备的按钮") : once ? L("按一下 \(key.name)") : L("连按两下 \(key.name)"))
                 shortcut("说完", key == .off ? L("再按一次") : L("再按一下 \(key.name)"))
-                if key != .off { shortcut("按住说话", L("第二下按住，松开完成")) }
+                if key != .off { shortcut("按住说话", once ? L("按住不放，松开完成") : L("第二下按住，松开完成")) }
                 shortcut("取消", "esc")
             }
         }
@@ -112,9 +112,9 @@ struct StartPage: View {
                     openPrivacy("Privacy_Accessibility")
                 }
             }
-            if app.dictationConflict, app.prefs.trigger == .control {
-                step(done: false, "系统听写也在用“按两下 Control”",
-                     "双击 Control 会同时弹出两个。在“\(SystemPane.dictation)”里把快捷键改掉，或关闭听写。") {
+            if app.dictationConflict {
+                step(done: false, "系统听写也在用 \(app.prefs.trigger.name) 键",
+                     "按下去会同时弹出两个。在“\(SystemPane.dictation)”里把快捷键改掉，或关闭听写。") {
                     Button("打开键盘设置") {
                         open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Dictation")
                     }

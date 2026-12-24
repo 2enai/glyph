@@ -14,7 +14,7 @@ Press Control twice, talk, press it once more. The text appears where your curso
 - **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Only model downloads use the network.
 - **Live.** Text shows up while you talk, usually final within a second after you stop.
 - **Tidy, not creative.** A small language model removes fillers and keeps the corrected version when you correct yourself. Every edit is checked by plain code. If it changed what you said, your own words are used.
-- **Any trigger.** Control, Option or the right Command key, a foot pedal, a gamepad, a Stream Deck, a script, a soundcore Work recorder.
+- **Any trigger.** Fn, Control, Option or right Command, a foot pedal, a gamepad, a Stream Deck, a script, a soundcore Work recorder.
 
 Needs a Mac with Apple silicon and macOS 26. The interface is in English and Chinese. It follows the system, or pick one in General.
 
@@ -60,6 +60,8 @@ After that Glyph lives in the menu bar. To get the window back, open Glyph again
 | cancel | press esc |
 | undo a cancel | click your words next to ↩ in the menu bar menu, within five minutes |
 | copy something you said | click it in the menu bar menu. The last three are right there, 20 more under **More History** |
+
+**Another key.** Under **General** choose Fn (the Globe key), Option, right Command or right Option instead. Fn starts with a single press, and so can the two on the right: press once and talk, or hold the key and let go when done. If macOS switches the input source or opens the emoji panel at the same time, Glyph shows you where to turn that off.
 
 Where the text goes:
 

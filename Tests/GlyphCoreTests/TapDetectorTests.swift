@@ -7,6 +7,8 @@ private struct Rig {
     var recording = false
     var log: [TapDetector.Action] = []
 
+    init(oneTap: Bool = false) { detector.startsWithOneTap = oneTap }
+
     mutating func send(_ input: TapDetector.Input, _ time: Double) {
         guard let action = detector.handle(input, at: time, isRecording: recording) else { return }
         log.append(action)
@@ -66,6 +68,48 @@ private struct Rig {
         var r = Rig(); r.tap(0); r.tap(0.2); r.tap(5, hold: 0.6)
         #expect(r.log == [.start, .finish])
         r = Rig(); r.tap(0); r.tap(0.2); r.tap(5, hold: 1.5)
+        #expect(r.log == [.start])
+    }
+    @Test func oneTapStartsAndOneFinishes() {
+        var r = Rig(oneTap: true); r.tap(0)
+        #expect(r.log == [.start])
+        r.tap(3); r.tap(5)
+        #expect(r.log == [.start, .finish, .start])
+    }
+    @Test func twoTapsOutOfHabitStartOnce() {
+        var r = Rig(oneTap: true); r.tap(0); r.tap(0.2); r.tap(3); r.tap(3.2)
+        #expect(r.log == [.start, .finish])
+    }
+    @Test func holdingTheOnlyPressIsPushToTalk() {
+        var r = Rig(oneTap: true); r.send(.down, 0); r.send(.held, 0.25)
+        #expect(r.log == [.start])
+        r.send(.up, 3)
+        #expect(r.log == [.start, .finish])
+        // A slow tap is a tap.
+        r = Rig(oneTap: true); r.send(.down, 0); r.send(.held, 0.25); r.send(.up, 0.4)
+        #expect(r.log == [.start])
+        r.tap(4)
+        #expect(r.log == [.start, .finish])
+    }
+    @Test func shortcutsWithTheOnlyPressDoNothing() {
+        var r = Rig(oneTap: true)
+        r.send(.down, 0); r.send(.interference, 0.1); r.send(.held, 0.25); r.send(.interference, 0.6); r.send(.up, 1)
+        #expect(r.log.isEmpty)
+        // Slow ones are taken back, unless somebody has been talking for a while.
+        r.send(.down, 2); r.send(.held, 2.25); r.send(.interference, 2.7); r.send(.up, 3)
+        #expect(r.log == [.start, .cancel])
+        r = Rig(oneTap: true); r.send(.down, 0); r.send(.held, 0.25); r.send(.interference, 4); r.send(.up, 5)
+        #expect(r.log == [.start, .finish])
+    }
+    @Test func aLateReminderIsForAnOlderPress() {
+        var r = Rig(oneTap: true); r.send(.down, 0); r.send(.interference, 0.05); r.send(.up, 0.1)
+        r.send(.down, 0.2); r.send(.held, 0.25)
+        #expect(r.log.isEmpty)
+        var twice = Rig(); twice.send(.down, 0); twice.send(.held, 0.25); twice.send(.up, 0.3)
+        #expect(twice.log.isEmpty)
+    }
+    @Test func aRecordingThatEndsDuringThePressIsNotFollowedByAnother() {
+        var r = Rig(oneTap: true); r.tap(0); r.send(.down, 9); r.recording = false; r.send(.held, 9.25); r.send(.up, 9.3)
         #expect(r.log == [.start])
     }
     @Test func touchingAKeyWhileHoldingKeepsRecording() {

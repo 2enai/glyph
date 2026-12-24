@@ -423,9 +423,16 @@ extension SelfTest {
 
         prefs.history = [HistoryItem(text: "会被清掉")]
         await open(.general)
-        for key in [TriggerKey.option, .rightCommand, .rightOption, .control, .off] {
-            await choose(key.title, beside: "双击这个键开始")
+        for key in [TriggerKey.option, .fn, .rightCommand, .rightOption, .control, .off] {
+            await choose(key.title, beside: "快捷键")
             await check("shortcut menu \(key.title)", within: 1.5, "\(prefs.trigger)") { prefs.trigger == key }
+            await pause(0.2)
+            check("asks how often only where it matters", (find("AXMenuButton", beside: "按几下开始") != nil) == key.canTapOnce)
+            guard key == .fn else { continue }
+            await choose("两下", beside: "按几下开始")
+            await check("press Fn twice", within: 1.5) { !prefs.startsWithOneTap }
+            await choose("一下，按住也行", beside: "按几下开始")
+            await check("press Fn once", within: 1.5) { prefs.startsWithOneTap }
         }
         if let device = AudioDevices.inputs().first(where: { $0.name.contains("MacBook") }) {
             await choose(device.name, beside: "麦克风")

@@ -15,7 +15,9 @@ final class AppState {
     var page = Page.start
     private(set) var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
     private(set) var accessibility = AXIsProcessTrusted()
-    private(set) var dictationConflict = SystemDictation.usesDoubleControl
+    private(set) var dictationConflict = false
+    /// The shortcut is Fn, and a press of it does something else as well.
+    private(set) var isFnShared = false
     private(set) var installed: Set<String> = []
     private(set) var downloads: [String: Double] = [:]
     private(set) var downloadErrors: [String: String] = [:]
@@ -41,6 +43,7 @@ final class AppState {
         self.store = store
         dictation = DictationController(prefs: prefs, store: store)
         refreshModels()
+        refreshKeyConflicts()
         keys = KeyTrigger { action in
             Task { @MainActor [weak self] in
                 switch action {
@@ -66,7 +69,7 @@ final class AppState {
 
     /// Everything the user still has to do before the shortcut works.
     var isReady: Bool {
-        microphone == .authorized && accessibility && engineReady && !(dictationConflict && prefs.trigger == .control)
+        microphone == .authorized && accessibility && engineReady && !dictationConflict
     }
     var engineReady: Bool { usableEngine != nil }
     /// Not always the chosen one, see `EngineChoice.usable`.
@@ -75,7 +78,7 @@ final class AppState {
     // MARK: Triggers
 
     func startTriggers() {
-        keys.setKey(prefs.trigger)
+        triggerKeyChanged()
         if !keys.start() { waitForAccess() }
         dictation.preload()
         // Earlier versions took any key, even Command.
@@ -90,7 +93,10 @@ final class AppState {
         keys.setRecording(dictation.phase == .recording || dictation.isNextWaiting, isCancellable: dictation.isCancellable)
     }
 
-    func triggerKeyChanged() { keys.setKey(prefs.trigger) }
+    func triggerKeyChanged() {
+        keys.setKey(prefs.trigger, startsWithOneTap: prefs.startsWithOneTap)
+        refreshKeyConflicts()
+    }
 
     /// The user may grant Accessibility long after closing the window.
     private func waitForAccess() {
@@ -116,9 +122,14 @@ final class AppState {
                 waitForAccess()
             }
         }
-        SystemDictation.refresh()
-        let conflict = SystemDictation.usesDoubleControl
+        SystemKeys.refresh()
+        refreshKeyConflicts()
+    }
+
+    private func refreshKeyConflicts() {
+        let conflict = SystemKeys.dictationUses(prefs.trigger), shared = prefs.trigger == .fn && SystemKeys.reactsToFn
         if conflict != dictationConflict { dictationConflict = conflict }
+        if shared != isFnShared { isFnShared = shared }
     }
 
     /// Same feel as the keyboard: press to start, press to finish, or hold and release.

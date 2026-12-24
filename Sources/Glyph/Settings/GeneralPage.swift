@@ -10,8 +10,17 @@ struct GeneralPage: View {
     var body: some View {
         Sheet(title: Page.general.title) {
             Block {
-                Choice("双击这个键开始", selection: $prefs.trigger, options: TriggerKey.allCases.map { ($0, $0.title) })
+                Choice("快捷键", selection: $prefs.trigger, options: TriggerKey.allCases.map { ($0, $0.title) })
                     .onChange(of: prefs.trigger) { app.triggerKeyChanged() }
+                if prefs.trigger.canTapOnce {
+                    Choice("按几下开始", selection: $prefs.tapsOnce, options: [(true, L("一下，按住也行")), (false, L("两下"))])
+                        .onChange(of: prefs.tapsOnce) { app.triggerKeyChanged() }
+                }
+                if app.isFnShared {
+                    Line("macOS 也在用 Fn 键", "按一下还会切换输入法或弹出表情。到系统设置里关掉：\(SystemPane.fnKey)") {
+                        Button("打开键盘设置") { open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension") }
+                    }
+                }
                 Choice("麦克风", selection: $prefs.microphoneUID,
                        options: [(nil, L("跟随系统"))] + microphones.map { ($0.id, $0.name) })
             }

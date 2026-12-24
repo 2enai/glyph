@@ -37,6 +37,7 @@
 "右 Option ⌥" = "Right Option ⌥";
 "右 Command" = "Right Command";
 "右 Option" = "Right Option";
+"Fn（地球键）" = "Fn (Globe)";
 "不用键盘触发" = "No keyboard shortcut";
 
 /* Sidebar */
@@ -62,8 +63,8 @@
 "允许" = "Allow";
 "打开系统设置" = "Open System Settings";
 "在任何 app 里响应快捷键，并把文字放进输入框。" = "To react to the shortcut in any app and put text where the cursor is.";
-"系统听写也在用“按两下 Control”" = "Dictation also uses “Press Control Twice”";
-"双击 Control 会同时弹出两个。在“%@”里把快捷键改掉，或关闭听写。" = "Both would open at once. Change its shortcut in “%@”, or turn Dictation off.";
+"系统听写也在用 %@ 键" = "Dictation also uses the %@ key";
+"按下去会同时弹出两个。在“%@”里把快捷键改掉，或关闭听写。" = "Both would open at once. Change its shortcut in “%@”, or turn Dictation off.";
 "打开键盘设置" = "Open Keyboard Settings";
 "识别模型" = "Speech model";
 "在这台 Mac 上运行，不联网。" = "Runs on this Mac, offline.";
@@ -77,12 +78,16 @@
 "取消" = "Cancel";
 "按外接设备的按钮" = "Press the button on your device";
 "连按两下 %@" = "Press %@ twice";
+"按一下 %@" = "Press %@ once";
+"按住不放，松开完成" = "Hold it, let go to finish";
 
 /* System Settings panes, in case macOS runs in another language than Glyph */
 "辅助功能" = "Accessibility (辅助功能)";
 "辅助功能 (Accessibility)" = "Accessibility";
 "输入监控" = "Input Monitoring (输入监控)";
 "输入监控 (Input Monitoring)" = "Input Monitoring";
+"键盘 > 按下🌐︎键时 > 不执行任何操作" = "Keyboard > Press 🌐︎ key to > Do Nothing (键盘 > 按下🌐︎键时 > 不执行任何操作)";
+"键盘 > 按下🌐︎键时 (Keyboard > Press 🌐︎ key to > Do Nothing)" = "Keyboard > Press 🌐︎ key to > Do Nothing";
 "键盘 > 听写" = "Keyboard > Dictation (键盘 > 听写)";
 "键盘 > 听写 (Keyboard > Dictation)" = "Keyboard > Dictation";
 
@@ -172,7 +177,12 @@
 "清空" = "Clear";
 
 /* General */
-"双击这个键开始" = "Double-tap to start";
+"快捷键" = "Shortcut";
+"macOS 也在用 Fn 键" = "macOS uses Fn as well";
+"按一下还会切换输入法或弹出表情。到系统设置里关掉：%@" = "A press also switches the input source or opens the emoji panel. Turn that off in System Settings: %@";
+"按几下开始" = "Press to start";
+"一下，按住也行" = "Once, or hold";
+"两下" = "Twice";
 "跟随系统" = "Same as system";
 "界面语言" = "Language";
 "登录时启动" = "Open at login";

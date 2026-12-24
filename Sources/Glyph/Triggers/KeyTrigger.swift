@@ -22,15 +22,20 @@ final class KeyTrigger: @unchecked Sendable {
 
     var isRunning: Bool { lock.withLock { tap != nil } }
     func setRecording(_ value: Bool, isCancellable: Bool) { lock.withLock { (recording, self.isCancellable) = (value, isCancellable) } }
-    func setKey(_ value: TriggerKey) {
-        lock.withLock { key = value; detector = TapDetector(); keyIsDown = false }
+    func setKey(_ value: TriggerKey, startsWithOneTap: Bool) {
+        lock.withLock {
+            key = value
+            detector = TapDetector()
+            detector.startsWithOneTap = startsWithOneTap
+            keyIsDown = false
+        }
     }
 
     /// Needs Accessibility permission. Returns false until it has been granted.
     @discardableResult
     func start() -> Bool {
         // A test in the background must not take the Esc that somebody presses in their own app.
-        if SelfTest.isRequested, ["endurance", "overlap", "recorder", "hardware", "speed"].contains(SelfTest.section) { return true }
+        if SelfTest.isRequested, ["endurance", "overlap", "recorder", "menu", "hardware", "speed"].contains(SelfTest.section) { return true }
         guard !isRunning else { return true }
         guard AXIsProcessTrusted() else { return false }
         let types: [CGEventType] = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -76,10 +81,18 @@ final class KeyTrigger: @unchecked Sendable {
         }
         if event.getIntegerValueField(.eventSourceUserData) == Self.own { return false }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
-        let (action, swallow) = lock.withLock {
-            process(type, code: code, flags: event.flags, now: ProcessInfo.processInfo.systemUptime)
+        let (action, swallow, isWaiting) = lock.withLock {
+            let wasDown = keyIsDown
+            let (action, swallow) = process(type, code: code, flags: event.flags, now: ProcessInfo.processInfo.systemUptime)
+            return (action, swallow, keyIsDown && !wasDown && detector.startsWithOneTap)
         }
         if let action { onAction(action) }
+        if isWaiting {
+            DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + TapDetector.holdStart) { [self] in
+                let action = lock.withLock { detector.handle(.held, at: ProcessInfo.processInfo.systemUptime, isRecording: recording) }
+                if let action { onAction(action) }
+            }
+        }
         return swallow
     }
 
@@ -91,18 +104,14 @@ final class KeyTrigger: @unchecked Sendable {
             _ = detector.handle(.interference, at: now, isRecording: recording)
             return (.cancel, true)
         }
+        // No click means anything else with Fn, and somebody may hold it and then choose the text field.
+        if key == .fn, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) { return (nil, false) }
         guard type == .flagsChanged, key.keyCodes.contains(code) else {
-            // Caps Lock and fn changes, keys and clicks all mean "this is not a plain tap".
+            // Caps Lock and other modifiers, keys and clicks all mean "this is not a plain tap".
             return (detector.handle(.interference, at: now, isRecording: recording), false)
         }
         let all: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift, .maskSecondaryFn]
-        let own: CGEventFlags = switch key {
-        case .control: .maskControl
-        case .option, .rightOption: .maskAlternate
-        case .rightCommand: .maskCommand
-        case .off: []
-        }
-        let isDown = flags.contains(own)
+        let own = key.flag, isDown = flags.contains(own)
         defer { keyIsDown = isDown }
         if isDown, !keyIsDown {
             let alone = flags.intersection(all) == own
@@ -113,10 +122,10 @@ final class KeyTrigger: @unchecked Sendable {
     }
 }
 
-/// macOS Dictation ships with the same "press Control twice" shortcut.
-enum SystemDictation {
-    /// True when Dictation is on and would also react to a double-tapped Control key.
-    static var usesDoubleControl: Bool {
+/// What macOS does with the same keys. Dictation ships with "press Control twice", or the same with Fn.
+enum SystemKeys {
+    /// True when Dictation is on and would also react to this key.
+    static func dictationUses(_ key: TriggerKey) -> Bool {
         guard CFPreferencesCopyAppValue("AppleDictationAutoEnable" as CFString, "com.apple.HIToolbox" as CFString) as? Int == 1,
               let keys = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, "com.apple.symbolichotkeys" as CFString)
                 as? [String: Any],
@@ -124,7 +133,13 @@ enum SystemDictation {
               let value = entry["value"] as? [String: Any], value["type"] as? String == "modifier",
               let first = (value["parameters"] as? [NSNumber])?.first
         else { return false }
-        return first.uint64Value & CGEventFlags.maskControl.rawValue != 0
+        return first.uint64Value & key.flag.rawValue != 0
+    }
+
+    /// True when macOS switches the input source or opens the emoji panel at a press of Fn. It does
+    /// so until told otherwise.
+    static var reactsToFn: Bool {
+        CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, "com.apple.HIToolbox" as CFString) as? Int != 0
     }
 
     static func refresh() {

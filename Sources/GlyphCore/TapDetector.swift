@@ -5,6 +5,7 @@ import Foundation
 /// Idle: tap the key twice quickly to start. Keep the second press held to use it as
 /// push-to-talk (release finishes).
 /// Recording: one clean tap finishes.
+/// With `startsWithOneTap` the first press does what the second one does otherwise.
 ///
 /// A tap only counts when nothing else happens while the key is down, so Ctrl+C,
 /// Ctrl+click and friends never trigger anything.
@@ -12,10 +13,18 @@ public struct TapDetector: Sendable {
     public enum Input: Sendable, Equatable {
         case down          // the trigger modifier went down, alone
         case up            // the trigger modifier was released
+        case held          // it is still down after `holdStart`
         case interference  // any other key, modifier or mouse button
     }
 
     public enum Action: Sendable, Equatable { case start, finish, cancel }
+
+    /// For keys that do little else, such as Fn.
+    public var startsWithOneTap = false
+    /// With one tap, a press starts when it ends, or after this long. Fn+Delete never gets that far.
+    public static let holdStart: TimeInterval = 0.25
+    /// With one tap, how long another key still shows that a shortcut was meant.
+    public var maxRegret: TimeInterval = 1
 
     /// Longest press that still counts as a tap.
     public var maxTapDuration: TimeInterval = 0.35
@@ -32,6 +41,7 @@ public struct TapDetector: Sendable {
     private var pressIsClean = false
     private var lastTapAt: TimeInterval?
     private var startedByThisPress = false
+    private var pressedWhileRecording = false
     private var ignoreUntil: TimeInterval = -.infinity
 
     public init() {}
@@ -42,7 +52,8 @@ public struct TapDetector: Sendable {
             guard time >= ignoreUntil else { return nil }
             downAt = time
             pressIsClean = true
-            if !isRecording, let last = lastTapAt, time - last <= maxGap {
+            pressedWhileRecording = isRecording
+            if !startsWithOneTap, !isRecording, let last = lastTapAt, time - last <= maxGap {
                 lastTapAt = nil
                 startedByThisPress = true
                 return .start
@@ -50,6 +61,13 @@ public struct TapDetector: Sendable {
             lastTapAt = nil
             startedByThisPress = false
             return nil
+
+        case .held:
+            // Asked for by an earlier press when this one is younger.
+            guard startsWithOneTap, let downAt, time - downAt >= Self.holdStart - 0.01, pressIsClean,
+                  !startedByThisPress, !pressedWhileRecording, !isRecording else { return nil }
+            startedByThisPress = true
+            return .start
 
         case .up:
             guard let down = downAt else { return nil }
@@ -60,7 +78,10 @@ public struct TapDetector: Sendable {
             startedByThisPress = false
 
             if started {
-                guard clean, held >= holdThreshold, isRecording else { return nil }
+                guard clean, held >= holdThreshold, isRecording else {
+                    if startsWithOneTap { ignoreUntil = time + maxGap }
+                    return nil
+                }
                 ignoreUntil = time + cooldown
                 return .finish
             }
@@ -69,6 +90,12 @@ public struct TapDetector: Sendable {
                 ignoreUntil = time + cooldown
                 return .finish
             }
+            if startsWithOneTap {
+                guard !pressedWhileRecording else { return nil }
+                // Whoever taps twice out of habit wants to start, not to stop again.
+                ignoreUntil = time + maxGap
+                return .start
+            }
             lastTapAt = time
             return nil
 
@@ -76,7 +103,7 @@ public struct TapDetector: Sendable {
             lastTapAt = nil
             guard let downAt else { return nil }
             // Push-to-talk by now. Touching a key must not throw away what was said.
-            if startedByThisPress, isRecording, time - downAt >= holdThreshold { return nil }
+            if startedByThisPress, isRecording, time - downAt >= (startsWithOneTap ? maxRegret : holdThreshold) { return nil }
             let wasClean = pressIsClean
             pressIsClean = false
             // Ctrl, Ctrl+C: the second press was the start of a shortcut, not a trigger.

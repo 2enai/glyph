@@ -126,6 +126,9 @@ enum SystemPane {
     static var inputMonitoring: String { chinese ? L("输入监控") : L("输入监控 (Input Monitoring)") }
     static var bluetooth: String { chinese ? L("蓝牙") : L("蓝牙 (Bluetooth)") }
     static var dictation: String { chinese ? L("键盘 > 听写") : L("键盘 > 听写 (Keyboard > Dictation)") }
+    static var fnKey: String {
+        chinese ? L("键盘 > 按下🌐︎键时 > 不执行任何操作") : L("键盘 > 按下🌐︎键时 (Keyboard > Press 🌐︎ key to > Do Nothing)")
+    }
 }
 
 @MainActor func open(_ url: String) { NSWorkspace.shared.open(URL(string: url)!) }

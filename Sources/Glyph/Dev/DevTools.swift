@@ -189,6 +189,18 @@ enum DevTools {
                 window.close()
             }
         }
+        prefs.trigger = .fn
+        app.triggerKeyChanged()
+        for page in [Page.start, .general] {
+            app.page = page
+            let window = SettingsView.window(app: app)
+            window.setFrameOrigin(CGPoint(x: -4000, y: -4000))
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(500))
+            capture(window.contentView!, "\(folder)/\(page.rawValue)-fn.png")
+            window.close()
+        }
+        prefs.trigger = .control
         let states: [(String, DictationController.Phase, String)] = [
             ("listening", .recording, ""),
             ("live", .recording, "帮我把这个 PR merge 到 main branch"),
