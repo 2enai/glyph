@@ -144,7 +144,7 @@ final class Preferences {
         trigger = load("trigger", .control)
         tapsOnce = load("tapsOnce", false)
         engine = load("engine", .qwenLarge)
-        appleLocale = load("appleLocale", "zh-CN")
+        appleLocale = load("appleLocale", Language.isChineseRead ? "zh-CN" : "en-US")
         polish = load("polish", true)
         livePreview = load("livePreview", true)
         spacing = load("spacing", true)

@@ -60,7 +60,7 @@ struct StartPage: View {
     }
 
     private var talkHint: String {
-        if !app.engineReady { return L("先在下面下载识别模型") }
+        if !app.engineReady { return app.modelProgress.map(DictationController.downloading) ?? L("先在下面下载识别模型") }
         return app.dictation.phase == .recording ? L("正在听，说完点一下") : L("点一下，然后说话")
     }
 
@@ -76,6 +76,7 @@ struct StartPage: View {
                 if key != .off { shortcut("按住说话", once ? L("按住不放，松开完成") : L("第二下按住，松开完成")) }
                 shortcut("取消", "esc")
             }
+            Button("换一个快捷键") { app.page = .general }
         }
     }
 
@@ -105,7 +106,10 @@ struct StartPage: View {
                     Button("打开系统设置") { openPrivacy("Privacy_Microphone") }
                 }
             }
-            step(done: app.accessibility, "\(SystemPane.accessibility)", "在任何 app 里响应快捷键，并把文字放进输入框。") {
+            // After an update macOS shows the old permission, which no longer counts. Whoever updates has a model.
+            step(done: app.accessibility, "\(SystemPane.accessibility)", app.engineReady && !app.accessibility
+                 ? "在任何 app 里响应快捷键，并把文字放进输入框。如果开关已经开着，用 − 移除 Glyph，再加回来。"
+                 : "在任何 app 里响应快捷键，并把文字放进输入框。") {
                 Button("打开系统设置") {
                     let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
                     AXIsProcessTrustedWithOptions(prompt as CFDictionary)

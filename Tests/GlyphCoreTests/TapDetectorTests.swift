@@ -49,7 +49,7 @@ private struct Rig {
     }
     @Test func shortcutRightAfterATapIsCancelled() {
         var r = Rig(); r.tap(0); r.send(.down, 0.2); r.send(.interference, 0.25); r.send(.up, 0.3)
-        #expect(r.log == [.start, .cancel])
+        #expect(r.log == [.start, .takeBack])
     }
     @Test func typingBetweenTapsResets() {
         var r = Rig(); r.tap(0); r.send(.interference, 0.15); r.tap(0.25)
@@ -91,13 +91,18 @@ private struct Rig {
         r.tap(4)
         #expect(r.log == [.start, .finish])
     }
+    @Test func holdingAgainRightAfterLettingGo() {
+        var r = Rig(oneTap: true); r.send(.down, 0); r.send(.held, 0.25); r.send(.up, 3)
+        r.send(.down, 3.2); r.send(.held, 3.45); r.send(.up, 8)
+        #expect(r.log == [.start, .finish, .start, .finish])
+    }
     @Test func shortcutsWithTheOnlyPressDoNothing() {
         var r = Rig(oneTap: true)
         r.send(.down, 0); r.send(.interference, 0.1); r.send(.held, 0.25); r.send(.interference, 0.6); r.send(.up, 1)
         #expect(r.log.isEmpty)
         // Slow ones are taken back, unless somebody has been talking for a while.
         r.send(.down, 2); r.send(.held, 2.25); r.send(.interference, 2.7); r.send(.up, 3)
-        #expect(r.log == [.start, .cancel])
+        #expect(r.log == [.start, .takeBack])
         r = Rig(oneTap: true); r.send(.down, 0); r.send(.held, 0.25); r.send(.interference, 4); r.send(.up, 5)
         #expect(r.log == [.start, .finish])
     }

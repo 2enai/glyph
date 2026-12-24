@@ -53,6 +53,8 @@
 "你说的话会出现在这里" = "What you say appears here";
 "说完了" = "Done";
 "正在识别" = "Recognizing";
+"识别模型正在下载，已完成 %@" = "The speech model is still downloading, %@ so far";
+"识别模型下载好了" = "The speech model is ready";
 "先在下面下载识别模型" = "Download a speech model below first";
 "正在听，说完点一下" = "Listening. Click when done";
 "点一下，然后说话" = "Click, then talk";
@@ -63,6 +65,7 @@
 "允许" = "Allow";
 "打开系统设置" = "Open System Settings";
 "在任何 app 里响应快捷键，并把文字放进输入框。" = "To react to the shortcut in any app and put text where the cursor is.";
+"在任何 app 里响应快捷键，并把文字放进输入框。如果开关已经开着，用 − 移除 Glyph，再加回来。" = "To react to the shortcut in any app and put text where the cursor is. If the switch is already on, remove Glyph with − and add it again.";
 "系统听写也在用 %@ 键" = "Dictation also uses the %@ key";
 "按下去会同时弹出两个。在“%@”里把快捷键改掉，或关闭听写。" = "Both would open at once. Change its shortcut in “%@”, or turn Dictation off.";
 "打开键盘设置" = "Open Keyboard Settings";
@@ -122,6 +125,8 @@
 "自动选快的" = "Fastest";
 "暂停" = "Pause";
 "下载 %@" = "Download %@";
+"继续下载，还差 %@" = "Continue, %@ left";
+"磁盘空间不够：还要 %@，只剩 %@" = "Not enough disk space: %@ needed, %@ free";
 "%@ 校验不通过，已删除，请重新下载" = "%@ was damaged and has been removed. Download it again";
 "下载服务器返回错误 %lld" = "The download server returned error %lld";
 "下载中断，再点一次会从断点继续" = "Download interrupted. Click again to continue where it stopped";
@@ -144,7 +149,7 @@
 "解除" = "Remove";
 "按一下设备上想用的那个按钮" = "Press the button you want to use";
 "需要“%@”权限" = "Needs “%@” permission";
-"授权后重新打开 Glyph 才会生效" = "Takes effect after reopening Glyph";
+"授权后重新打开 Glyph 才会生效。如果开关已经开着，用 − 移除 Glyph，再加回来。" = "Takes effect after reopening Glyph. If the switch is already on, remove Glyph with − and add it again.";
 "脚踏板、小键盘、翻页笔、手柄、桌面按钮都可以。短按开始，再按完成；按住说话，松开完成。如果设备会打出字符，先用它自带的软件把按键改成 F13 到 F19。" = "Foot pedals, macro pads, presenters, gamepads and desk buttons all work. Press to start and again to finish, or hold to talk and let go. If the button types a character, first remap it to F13–F19 with the software that came with it.";
 "未命名设备" = "Unnamed device";
 "按钮 %lld" = "Button %lld";
@@ -180,6 +185,10 @@
 "快捷键" = "Shortcut";
 "macOS 也在用 Fn 键" = "macOS uses Fn as well";
 "按一下还会切换输入法或弹出表情。到系统设置里关掉：%@" = "A press also switches the input source or opens the emoji panel. Turn that off in System Settings: %@";
+"换一个快捷键" = "Change the Shortcut";
+"Glyph %@" = "Glyph %@";
+"Glyph 自己不会联网检查更新" = "Glyph never checks for updates by itself";
+"在 GitHub 上看新版本" = "See Releases on GitHub";
 "按几下开始" = "Press to start";
 "一下，按住也行" = "Once, or hold";
 "两下" = "Twice";

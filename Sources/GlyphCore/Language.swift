@@ -19,6 +19,12 @@ public enum Language: String, CaseIterable, Sendable {
             .first.flatMap(Language.init) ?? .english
     }
 
+    /// Whether Chinese is anywhere among the languages of the system.
+    public static var isChineseRead: Bool {
+        let all = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleLanguages"] as? [String]
+        return all?.contains { $0.hasPrefix("zh") } ?? false
+    }
+
     /// Its name in the language itself, so that everybody finds their own.
     public var name: String { self == .chinese ? "简体中文" : "English" }
     public var locale: Locale { Locale(identifier: rawValue) }

@@ -41,6 +41,7 @@ struct RecognitionPage: View {
                         if app.installed.contains(spec.id) {
                             Button("删除") { removing = spec }
                         } else {
+                            if app.leftovers[spec.id] != nil, app.downloads[spec.id] == nil { Button("删除") { app.remove(spec) } }
                             DownloadControl(app: app, spec: spec)
                         }
                     }
@@ -89,7 +90,11 @@ struct DownloadControl: View {
             }
         } else {
             VStack(alignment: .trailing, spacing: 5) {
-                Button("下载 \(spec.sizeText)") { app.download(spec) }
+                if let here = app.leftovers[spec.id] {
+                    Button("继续下载，还差 \((spec.totalSize - here).formatted(.byteCount(style: .file)))") { app.download(spec) }
+                } else {
+                    Button("下载 \(spec.sizeText)") { app.download(spec) }
+                }
                 if let error = app.downloadErrors[spec.id] {
                     Text(error).font(.caption).foregroundStyle(.red).multilineTextAlignment(.trailing)
                 }

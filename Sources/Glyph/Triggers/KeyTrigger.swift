@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import GlyphCore
 
 /// Watches the trigger modifier system-wide with an event tap.
@@ -12,10 +13,13 @@ final class KeyTrigger: @unchecked Sendable {
     private var recording = false
     private var isCancellable = false
     private var keyIsDown = false
+    private var startsWithOneTap = false
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
     /// Marks the ⌘V that Glyph sends itself. It must not count as typing.
     static let own: Int64 = 0x676C797068
+    /// NX_SYSDEFINED has no name in Swift.
+    private static let system = CGEventType(rawValue: 14)!
     private let onAction: @Sendable (TapDetector.Action) -> Void
 
     init(onAction: @escaping @Sendable (TapDetector.Action) -> Void) { self.onAction = onAction }
@@ -26,7 +30,7 @@ final class KeyTrigger: @unchecked Sendable {
         lock.withLock {
             key = value
             detector = TapDetector()
-            detector.startsWithOneTap = startsWithOneTap
+            self.startsWithOneTap = startsWithOneTap
             keyIsDown = false
         }
     }
@@ -38,7 +42,7 @@ final class KeyTrigger: @unchecked Sendable {
         if SelfTest.isRequested, ["endurance", "overlap", "recorder", "menu", "hardware", "speed"].contains(SelfTest.section) { return true }
         guard !isRunning else { return true }
         guard AXIsProcessTrusted() else { return false }
-        let types: [CGEventType] = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let types: [CGEventType] = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, Self.system]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
@@ -80,9 +84,16 @@ final class KeyTrigger: @unchecked Sendable {
             return false
         }
         if event.getIntegerValueField(.eventSourceUserData) == Self.own { return false }
+        // Volume, brightness and playback come this way, among other things.
+        if type == Self.system, NSEvent(cgEvent: event)?.subtype.rawValue != 8 { return false }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let (action, swallow, isWaiting) = lock.withLock {
             let wasDown = keyIsDown
+            if type == .flagsChanged, !wasDown {
+                // In a password field, or for as long as an app such as Terminal asks for it, macOS hides
+                // every key but the modifiers. Then ⌘V looks like a tap of ⌘. Fn is hardly part of anything.
+                detector.startsWithOneTap = startsWithOneTap && (key == .fn || !IsSecureEventInputEnabled())
+            }
             let (action, swallow) = process(type, code: code, flags: event.flags, now: ProcessInfo.processInfo.systemUptime)
             return (action, swallow, keyIsDown && !wasDown && detector.startsWithOneTap)
         }
@@ -93,7 +104,8 @@ final class KeyTrigger: @unchecked Sendable {
                 if let action { onAction(action) }
             }
         }
-        return swallow
+        // What the test presses is for Glyph alone. Other apps begin to listen at such keys, too.
+        return swallow || SelfTest.isRequested && SelfTest.section == "keys" && event.getIntegerValueField(.eventSourceUnixProcessID) == getpid()
     }
 
     /// Pure enough to test: no system calls, caller holds the lock.

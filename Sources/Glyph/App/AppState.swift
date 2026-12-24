@@ -20,6 +20,8 @@ final class AppState {
     private(set) var isFnShared = false
     private(set) var installed: Set<String> = []
     private(set) var downloads: [String: Double] = [:]
+    /// Bytes of models that were not downloaded to the end.
+    private(set) var leftovers: [String: Int64] = [:]
     private(set) var downloadErrors: [String: String] = [:]
     private(set) var isLearningDevice = false
     /// The key that was pressed is needed for typing.
@@ -49,10 +51,12 @@ final class AppState {
                 switch action {
                 case .start: self?.dictation.start()
                 case .finish: self?.dictation.finish()
+                case .takeBack: self?.dictation.takeBack()
                 case .cancel: self?.dictation.cancel()
                 }
             }
         }
+        dictation.modelProgress = { [weak self] in self?.modelProgress }
         dictation.onPhaseChange = { [weak self] phase in
             guard let self else { return }
             beanDictationChanged(phase)
@@ -74,6 +78,11 @@ final class AppState {
     var engineReady: Bool { usableEngine != nil }
     /// Not always the chosen one, see `EngineChoice.usable`.
     var usableEngine: EngineChoice? { prefs.engine.usable { installed.contains($0.id) } }
+
+    /// How far the model is that speech has to wait for.
+    var modelProgress: Double? {
+        [prefs.engine.spec, .asrLarge, .asrSmall].lazy.compactMap { $0.flatMap { self.downloads[$0.id] } }.first
+    }
 
     // MARK: Triggers
 
@@ -200,11 +209,15 @@ final class AppState {
 
     // MARK: Models
 
-    func refreshModels() { installed = Set(ModelSpec.all.filter(store.isInstalled).map(\.id)) }
+    func refreshModels() {
+        installed = Set(ModelSpec.all.filter(store.isInstalled).map(\.id))
+        leftovers = Dictionary(uniqueKeysWithValues: ModelSpec.all.filter { !installed.contains($0.id) }.map { ($0.id, store.downloaded($0)) })
+            .filter { $0.value > 0 }
+    }
 
     func download(_ spec: ModelSpec) {
         guard tasks[spec.id] == nil else { return }
-        downloads[spec.id] = 0
+        downloads[spec.id] = Double(leftovers[spec.id] ?? 0) / Double(spec.totalSize)
         downloadErrors[spec.id] = nil
         tasks[spec.id] = Task {
             do {
@@ -218,8 +231,11 @@ final class AppState {
             }
             downloads[spec.id] = nil
             tasks[spec.id] = nil
+            let wasReady = engineReady
             refreshModels()
             dictation.preload()
+            // It takes a while, and by then people are somewhere else.
+            if !wasReady, engineReady, !NSApp.isActive { dictation.tell(L("识别模型下载好了")) }
         }
     }
 

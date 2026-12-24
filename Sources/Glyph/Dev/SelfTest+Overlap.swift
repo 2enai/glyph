@@ -54,6 +54,15 @@ extension SelfTest {
         dictation.start()
         await talk()
         dictation.start()
+        dictation.takeBack()
+        await wait(10) { !phase.isBusy }
+        await pause(0.3)
+        check("a shortcut meanwhile costs nothing", phase == .idle && delivered == [expected], "\(phase) \(delivered)")
+
+        delivered = []
+        dictation.start()
+        await talk()
+        dictation.start()
         check("Esc works while recognizing", phase == .recognizing && dictation.isCancellable)
         dictation.cancel()
         await pause(1.5)

@@ -61,7 +61,7 @@ After that Glyph lives in the menu bar. To get the window back, open Glyph again
 | undo a cancel | click your words next to ↩ in the menu bar menu, within five minutes |
 | copy something you said | click it in the menu bar menu. The last three are right there, 20 more under **More History** |
 
-**Another key.** Under **General** choose Fn (the Globe key), Option, right Command or right Option instead. Fn starts with a single press, and so can the two on the right: press once and talk, or hold the key and let go when done. If macOS switches the input source or opens the emoji panel at the same time, Glyph shows you where to turn that off.
+**Another key.** Under **General** choose Fn (the Globe key), Option, right Command or right Option instead. Fn starts with a single press, and so can the two on the right: press once and talk, or hold the key and let go when done. In a password field the right Command and Option keys always take two presses, because macOS hides from Glyph whether you pressed ⌘V or only ⌘. If macOS switches the input source or opens the emoji panel at the same time, Glyph shows you where to turn that off.
 
 Where the text goes:
 

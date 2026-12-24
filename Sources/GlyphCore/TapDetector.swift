@@ -17,7 +17,13 @@ public struct TapDetector: Sendable {
         case interference  // any other key, modifier or mouse button
     }
 
-    public enum Action: Sendable, Equatable { case start, finish, cancel }
+    public enum Action: Sendable, Equatable {
+        case start, finish
+        /// What this press started was a mistake. What was said before it is not.
+        case takeBack
+        /// Esc.
+        case cancel
+    }
 
     /// For keys that do little else, such as Fn.
     public var startsWithOneTap = false
@@ -34,7 +40,7 @@ public struct TapDetector: Sendable {
     public var maxGap: TimeInterval = 0.35
     /// Holding the second press at least this long turns it into push-to-talk.
     public var holdThreshold: TimeInterval = 0.5
-    /// After finishing, ignore the key briefly so a double tap to stop does not restart.
+    /// After finishing with a tap, ignore the key briefly so a double tap to stop does not restart.
     public var cooldown: TimeInterval = 0.6
 
     private var downAt: TimeInterval?
@@ -82,7 +88,6 @@ public struct TapDetector: Sendable {
                     if startsWithOneTap { ignoreUntil = time + maxGap }
                     return nil
                 }
-                ignoreUntil = time + cooldown
                 return .finish
             }
             guard clean, held <= (isRecording ? maxFinishDuration : maxTapDuration) else { return nil }
@@ -103,11 +108,11 @@ public struct TapDetector: Sendable {
             lastTapAt = nil
             guard let downAt else { return nil }
             // Push-to-talk by now. Touching a key must not throw away what was said.
-            if startedByThisPress, isRecording, time - downAt >= (startsWithOneTap ? maxRegret : holdThreshold) { return nil }
+            if startedByThisPress, time - downAt >= (startsWithOneTap ? maxRegret : holdThreshold) { return nil }
             let wasClean = pressIsClean
             pressIsClean = false
             // Ctrl, Ctrl+C: the second press was the start of a shortcut, not a trigger.
-            return startedByThisPress && wasClean && isRecording ? .cancel : nil
+            return startedByThisPress && wasClean ? .takeBack : nil
         }
     }
 }

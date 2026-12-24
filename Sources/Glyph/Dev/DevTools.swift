@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import AVFoundation
 import GlyphCore
 import SwiftUI
@@ -16,6 +17,7 @@ enum DevTools {
         case "--target": TestTarget.run(folder: args[2])
         case "--install": Task { await install(Array(args.dropFirst(2))); exit(0) }
         case "--simulate": Task { await simulate(Array(args.dropFirst(2))); exit(0) }
+        case "--hide-keys": EnableSecureEventInput(); sleep(40); exit(0)
         case "--demo": Task { await demo(Array(args.dropFirst(3)), to: args[2]); exit(0) }
         default: return false
         }
@@ -201,6 +203,22 @@ enum DevTools {
             window.close()
         }
         prefs.trigger = .control
+        // Somebody new, who stopped a download midway.
+        let store = ModelStore(root: URL(fileURLWithPath: folder + "/models")), half = store.directory(.asrLarge).appending(path: "model.safetensors.partial")
+        try? FileManager.default.createDirectory(at: store.directory(.asrLarge), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: half.path, contents: nil)
+        try? FileHandle(forWritingTo: half).truncate(atOffset: 1_500_000_000)
+        let fresh = AppState(prefs: prefs, store: store)
+        for page in [Page.start, .recognition] {
+            fresh.page = page
+            let window = SettingsView.window(app: fresh)
+            window.setFrameOrigin(CGPoint(x: -4000, y: -4000))
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(500))
+            capture(window.contentView!, "\(folder)/\(page.rawValue)-new.png")
+            window.close()
+        }
+        try? FileManager.default.removeItem(at: store.root)
         let states: [(String, DictationController.Phase, String)] = [
             ("listening", .recording, ""),
             ("live", .recording, "帮我把这个 PR merge 到 main branch"),

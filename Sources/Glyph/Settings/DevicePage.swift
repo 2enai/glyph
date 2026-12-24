@@ -21,7 +21,7 @@ struct DevicePage: View {
                     Button(app.prefs.device == nil ? "连接一个按钮" : "换一个按钮") { app.learnDevice() }
                 }
                 if app.deviceNeedsPermission {
-                    Line("需要“\(SystemPane.inputMonitoring)”权限", "授权后重新打开 Glyph 才会生效") {
+                    Line("需要“\(SystemPane.inputMonitoring)”权限", "授权后重新打开 Glyph 才会生效。如果开关已经开着，用 − 移除 Glyph，再加回来。") {
                         Button("打开系统设置") {
                             app.device.requestPermission()
                             openPrivacy("Privacy_ListenEvent")

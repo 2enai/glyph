@@ -57,7 +57,7 @@ scripts/selftest.sh typing settings   # some sections
 | `overlap` | the next dictation before the last one is done, Esc in between, and the clipboard |
 | `recorder` | dictating through a soundcore Work recorder, which is simulated. Looking for one uses Bluetooth but never connects |
 | `menu` | every line of the menu bar menu that does not open a window |
-| `keys` | Fn, right Command and right Option, with one press, two, and held. Do not type meanwhile |
+| `keys` | Fn, right Command and right Option, with one press, two, and held. No other app sees the presses. What you type or click meanwhile makes it try again |
 | `hardware` | every microphone, permissions, loading models. `GLYPH_MIC=<name>` tests only that one |
 | `speed` | nothing, it only measures, and runs only when you name it |
 | `typing` | the shortcut in all variants, and nine kinds of focus |

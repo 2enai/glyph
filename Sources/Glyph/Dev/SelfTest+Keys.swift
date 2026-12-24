@@ -1,29 +1,55 @@
 import AppKit
+import Carbon.HIToolbox
 import GlyphCore
 
-/// Every key that can start with one press. Presses only modifiers, which do nothing by themselves,
-/// so that it can run behind whatever somebody is doing.
+/// Every key that can start with one press. `KeyTrigger` takes the presses out before any other app
+/// sees them, so that this can run behind whatever somebody is doing.
 extension SelfTest {
+    private static var foreignEvents = 0
+
     static func keys() async {
         app.onPhaseChange = nil  // no floating window
         app.dictation.deliverOverride = { _ in .inserted }
         try? await app.dictation.service.warmUp(engine: app.prefs.engine, appleLocale: "zh-CN")
-        func press(_ key: TriggerKey, down: Bool) {
+        func press(_ key: TriggerKey, down: Bool, with others: CGEventFlags = []) {
             let event = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: CGKeyCode(key.keyCodes.min()!), keyDown: down)!
             event.type = .flagsChanged
-            event.flags = down ? key.flag : []
-            event.post(tap: .cghidEventTap)
+            event.flags = down ? key.flag.union(others) : []
+            event.post(tap: .cgSessionEventTap)
         }
-        func tap(_ key: TriggerKey, hold: Double = 0.08) async {
+        func tap(_ key: TriggerKey) async {
             press(key, down: true)
-            await pause(hold)
+            await pause(0.08)
             press(key, down: false)
         }
-        /// Cancels, and waits until the key counts again.
-        func calm() async {
-            app.dictation.cancel()
-            await wait(3) { phase == .idle }
-            await pause(0.8)
+        func tapTwice(_ key: TriggerKey) async {
+            await tap(key)
+            await pause(0.1)
+            await tap(key)
+        }
+        // A click or a key of whoever is using the Mac means "not a plain tap", as it should.
+        // What it got into says nothing, so that is done again.
+        let mask = [CGEventType.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].reduce(CGEventMask(0)) { $0 | 1 << $1.rawValue }
+        let others = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, _, event, _ in
+            if event.getIntegerValueField(.eventSourceUnixProcessID) != getpid() { MainActor.assumeIsolated { SelfTest.foreignEvents += 1 } }
+            return Unmanaged.passUnretained(event)
+        }, userInfo: nil)
+        if let others { CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, others, 0), .commonModes) }
+        defer { if let others { CFMachPortInvalidate(others) } }
+        func scene(_ key: TriggerKey, once: Bool, _ what: String, _ run: () async -> [Bool]) async {
+            app.prefs.trigger = key
+            app.prefs.tapsOnce = once
+            app.triggerKeyChanged()
+            for _ in 0..<6 {
+                let before = foreignEvents
+                let results = await run(), end = phase
+                // Cancels, and waits until the key counts again.
+                app.dictation.cancel()
+                await wait(3) { phase == .idle }
+                await pause(0.7)
+                if foreignEvents == before { return check("\(key.rawValue): \(what)", results.allSatisfy { $0 }, "\(results) \(end)") }
+            }
+            note("     NOT TESTED, somebody is using the Mac: \(key.rawValue): \(what)")
         }
 
         check("Fn starts with one press, the others with two", TriggerKey.allCases.allSatisfy {
@@ -35,52 +61,74 @@ extension SelfTest {
         check("Control always takes two", !app.prefs.startsWithOneTap)
 
         for key in TriggerKey.allCases where key.canTapOnce {
-            app.prefs.trigger = key
-            app.prefs.tapsOnce = true
-            app.triggerKeyChanged()
-            await tap(key)
-            check("\(key.rawValue): one press starts", await started(), "\(phase)")
-            await pause(1)
-            await tap(key)
-            check("\(key.rawValue): one press finishes", await wait(0.4) { phase != .recording }, "\(phase)")
-            await calm()
-
-            await tap(key)
-            await pause(0.1)
-            await tap(key)
-            await pause(0.4)
-            check("\(key.rawValue): two presses out of habit start once", phase == .recording, "\(phase)")
-            await calm()
-
-            press(key, down: true)
-            check("\(key.rawValue): holding it starts", await wait(0.6) { phase == .recording }, "\(phase)")
-            await pause(1)
-            check("\(key.rawValue): and goes on", phase == .recording, "\(phase)")
-            press(key, down: false)
-            check("\(key.rawValue): letting go finishes", await wait(0.4) { phase != .recording }, "\(phase)")
-            await calm()
-
-            press(key, down: true)
-            await pause(0.05)
-            let shift = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: 56, keyDown: true)!
-            shift.type = .flagsChanged
-            shift.flags = [key.flag, .maskShift]
-            shift.post(tap: .cghidEventTap)
-            await pause(0.4)
-            press(key, down: false)
-            check("\(key.rawValue): together with another key it does nothing", await !started(), "\(phase)")
-            await calm()
-
-            app.prefs.tapsOnce = false
-            app.triggerKeyChanged()
-            await tap(key)
-            check("\(key.rawValue): set to two, one does nothing", await !started(), "\(phase)")
-            await pause(0.4)
-            await tap(key)
-            await pause(0.1)
-            await tap(key)
-            check("\(key.rawValue): and two start", await started(), "\(phase)")
-            await calm()
+            await scene(key, once: true, "one press starts, one finishes") {
+                await tap(key)
+                let starts = await started()
+                await pause(0.6)
+                await tap(key)
+                return [starts, await wait(0.4) { phase != .recording }]
+            }
+            await scene(key, once: true, "two presses out of habit start once") {
+                await tapTwice(key)
+                await pause(0.4)
+                return [phase == .recording]
+            }
+            await scene(key, once: true, "holding it starts, letting go finishes") {
+                press(key, down: true)
+                let starts = await wait(0.6) { phase == .recording }
+                await pause(0.5)
+                let goesOn = phase == .recording
+                press(key, down: false)
+                return [starts, goesOn, await wait(0.4) { phase != .recording }]
+            }
+            await scene(key, once: true, "together with another key it does nothing") {
+                press(key, down: true)
+                await pause(0.05)
+                let shift = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: 56, keyDown: true)!
+                shift.type = .flagsChanged
+                shift.flags = [key.flag, .maskShift]
+                shift.post(tap: .cgSessionEventTap)
+                await pause(0.4)
+                press(key, down: false)
+                return [await !started()]
+            }
+            await scene(key, once: true, "together with a media key it does nothing") {
+                press(key, down: true)
+                await pause(0.05)
+                // Like the ones for the volume, but one that no keyboard has.
+                NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                   context: nil, subtype: 8, data1: 127 << 16 | 0xA00, data2: -1)?.cgEvent?.post(tap: .cgSessionEventTap)
+                await pause(0.4)
+                press(key, down: false)
+                return [await !started()]
+            }
+            await scene(key, once: false, "set to two, one does nothing and two start") {
+                await tap(key)
+                let nothing = await !started()
+                await pause(0.4)
+                await tapTwice(key)
+                return [nothing, await started()]
+            }
         }
+
+        // The way it is in a password field.
+        let other = Process()
+        other.executableURL = Bundle.main.executableURL
+        other.arguments = ["--hide-keys"]
+        try? other.run()
+        await wait(3) { IsSecureEventInputEnabled() }
+        await scene(.rightCommand, once: true, "takes two while keys are hidden") {
+            await tap(.rightCommand)
+            let nothing = await !started()
+            await pause(0.4)
+            await tapTwice(.rightCommand)
+            return [nothing, await started()]
+        }
+        await scene(.fn, once: true, "takes one even then") {
+            await tap(.fn)
+            return [await started()]
+        }
+        check("keys were hidden all the time", IsSecureEventInputEnabled())
+        other.terminate()
     }
 }

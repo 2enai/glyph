@@ -15,12 +15,14 @@ public enum DownloadSource: String, Codable, CaseIterable, Sendable {
 /// Installs models under ~/Library/Application Support/Glyph/Models.
 public final class ModelStore: Sendable {
     public enum Failure: LocalizedError {
-        case checksum(String), http(Int), stalled
+        case checksum(String), http(Int), stalled, noSpace(needed: Int64, free: Int64)
         public var errorDescription: String? {
             switch self {
             case .checksum(let f): L("\(f) 校验不通过，已删除，请重新下载")
             case .http(let code): L("下载服务器返回错误 \(code)")
             case .stalled: L("下载中断，再点一次会从断点继续")
+            case .noSpace(let needed, let free):
+                L("磁盘空间不够：还要 \(needed.formatted(.byteCount(style: .file)))，只剩 \(free.formatted(.byteCount(style: .file)))")
             }
         }
     }
@@ -39,6 +41,14 @@ public final class ModelStore: Sendable {
         return spec.files.allSatisfy { size(directory(spec).appending(path: $0.path)) == $0.size }
     }
 
+    /// How much of it is here already, finished or not.
+    public func downloaded(_ spec: ModelSpec) -> Int64 {
+        spec.files.reduce(0) { sum, file in
+            let target = directory(spec).appending(path: file.path)
+            return sum + min(size(target) ?? size(target.appendingPathExtension("partial")) ?? 0, file.size)
+        }
+    }
+
     public func remove(_ spec: ModelSpec) throws {
         try FileManager.default.removeItem(at: directory(spec))
     }
@@ -50,6 +60,9 @@ public final class ModelStore: Sendable {
     ) async throws {
         let dir = directory(spec)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Better now than after half an hour.
+        let needed = spec.totalSize - downloaded(spec)
+        if let free = freeSpace(dir), free < needed { throw Failure.noSpace(needed: needed, free: free) }
         var sources = source == .automatic ? await Self.rankSources(spec) : [source]
         var done: Int64 = 0
 
@@ -100,6 +113,12 @@ public final class ModelStore: Sendable {
         }
         try spec.revision.write(to: marker(spec), atomically: true, encoding: .utf8)
         progress(1)
+    }
+
+    /// Counts what macOS would clear away for it. Only the system disk knows about that.
+    private func freeSpace(_ url: URL) -> Int64? {
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        return values?.volumeAvailableCapacity.map { max(Int64($0), values?.volumeAvailableCapacityForImportantUsage ?? 0) }
     }
 
     private func size(_ url: URL) -> Int64? {

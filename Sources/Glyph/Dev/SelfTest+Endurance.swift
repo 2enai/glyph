@@ -208,6 +208,9 @@ extension SelfTest {
         try? store.remove(small)
         second.start()
         check("without any it says so", second.phase == .failed("识别模型还没下载，打开 Glyph 设置下载"), "\(second.phase)")
+        second.modelProgress = { 0.43 }
+        second.start()
+        check("or how far it is", second.phase == .failed("识别模型正在下载，已完成 43%"), "\(second.phase)")
         prefs.engine = .qwenSmall
 
         dictation.deliverOverride = { _ in .copied }

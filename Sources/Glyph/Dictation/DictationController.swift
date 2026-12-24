@@ -36,6 +36,9 @@ final class DictationController {
     /// Receives the result instead of the frontmost app in developer runs.
     @ObservationIgnored var deliverOverride: ((String) -> TextInserter.Outcome)?
 
+    /// How much of a missing model has been downloaded, while that goes on.
+    @ObservationIgnored var modelProgress: () -> Double? = { nil }
+
     @ObservationIgnored private var receiver: ((String) -> Void)?
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var stopFlag = Flag()
@@ -184,8 +187,12 @@ final class DictationController {
 
     private func hasModel() -> Bool {
         guard usableEngine == nil else { return true }
-        fail(L("识别模型还没下载，打开 Glyph 设置下载"))
+        fail(modelProgress().map(Self.downloading) ?? L("识别模型还没下载，打开 Glyph 设置下载"))
         return false
+    }
+
+    static func downloading(_ progress: Double) -> String {
+        L("识别模型正在下载，已完成 \(progress.formatted(.percent.precision(.fractionLength(0))))")
     }
 
     private func wait(_ value: Bool) {
@@ -247,6 +254,9 @@ final class DictationController {
             fail(error.localizedDescription)
         }
     }
+
+    /// The last start was not meant. The dictation before it may still be on its way.
+    func takeBack() { phase == .recording ? cancel() : wait(false) }
 
     func cancel() {
         // The text is on its way to the app already.

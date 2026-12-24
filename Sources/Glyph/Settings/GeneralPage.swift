@@ -31,6 +31,11 @@ struct GeneralPage: View {
                 Switch("开始和结束时播放提示音", isOn: $prefs.sounds)
                 Switch("保留历史", "最近 100 条，只存在这台 Mac 上。关闭会清空", isOn: $prefs.keepHistory)
             }
+            Block {
+                Line("Glyph \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")", "Glyph 自己不会联网检查更新") {
+                    Button("在 GitHub 上看新版本") { open("https://github.com/2enai/glyph/releases/latest") }
+                }
+            }
         }
         .onAppear { login = app.launchesAtLogin; microphones = AudioDevices.inputs() }
     }
