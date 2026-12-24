@@ -1,27 +1,27 @@
-name: Bug report / 问题反馈
-description: Something does not work / 有功能用不了
+name: Bug report
+description: Something does not work
 labels: [bug]
 body:
   - type: textarea
     id: what
     attributes:
-      label: What happened, and what did you expect? / 发生了什么，你原本期望什么？
-      description: Please leave out anything private you dictated. / 请不要贴出你口述的私人内容。
+      label: What happened, and what did you expect?
+      description: Please leave out anything private you dictated.
     validations:
       required: true
   - type: input
     id: app
     attributes:
-      label: Which app were you typing into? / 当时在哪个 app 里输入？
+      label: Which app were you typing into?
   - type: dropdown
     id: engine
     attributes:
-      label: Engine / 识别引擎
-      options: [Qwen3-ASR 1.7B, Qwen3-ASR 0.6B, Apple / 苹果系统识别]
+      label: Engine
+      options: [Qwen3-ASR 1.7B, Qwen3-ASR 0.6B, Apple]
   - type: input
     id: system
     attributes:
-      label: Mac and macOS version / 机型和系统版本
+      label: Mac and macOS version
       placeholder: M1 Pro 32 GB, macOS 26.5
     validations:
       required: true

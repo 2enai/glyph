@@ -1,6 +1,6 @@
 # Contributing
 
-Issues and pull requests are welcome, in English or Chinese. For anything larger than a fix, please open an issue first.
+Issues and pull requests are welcome. For anything larger than a fix, please open an issue first.
 
 Two things guide what goes in. Nothing the user says leaves the Mac. And the interface stays quiet: a small window, no animation, gone the moment the text is in place.
 

@@ -6,9 +6,9 @@
 
 [简体中文](README.zh-CN.md)
 
-Press Control twice, talk, press it once more. The text appears where your cursor is. Glyph is built for people who mix Chinese and English in one sentence, and it also handles the other languages Qwen3-ASR knows.
+Press Control twice, talk, press it once more. The text appears where your cursor is. Made for people who talk to their AI all day, and it works just as well for email. Speak any language [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) knows.
 
-<p align="center"><img src="docs/demo.gif" width="640" alt="Pressing Control twice, talking, and pressing it once more: a sentence that mixes Chinese and English appears in a text field, then one in which Friday was corrected to Monday"></p>
+<p align="center"><img src="docs/demo.gif" width="640" alt="Pressing Control twice, talking, and pressing it once more: a request to fix a web page appears in a text field, then a sentence in which Friday was corrected to Monday"></p>
 <p align="center"><img src="docs/settings.png" width="640" alt="The settings window: an ink ring that starts a dictation, on a foggy background"></p>
 
 - **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Only model downloads use the network.
@@ -73,11 +73,11 @@ One recording can last up to ten minutes.
 
 **Corrections.** When a word still comes out wrong, click **Correct** next to the sentence in **History** and fix it. If it was a misheard word, Glyph offers to remember it and writes it your way from then on.
 
-**Writing style.** Under **Recognition** you can leave out the full stop at the end, for example for chat, and the space between Chinese and English.
+**Writing style.** Under **Recognition** you can leave out the full stop at the end, for example for chat.
 
 **Devices.** On the **Devices** page click **Connect a Button**, then press the button on your pedal, macro pad, presenter or gamepad. This needs the Input Monitoring permission, and Glyph has to be opened again after you grant it. Once a button is chosen, Glyph listens to that device only. It does not swallow the key the device sends, so if it types a character, first remap it to F13–F19.
 
-**soundcore Work recorder.** Choose **Connect the Recorder** in the menu bar menu, then press the recorder to start and press it again to finish. Glyph never looks for it by itself, and does not use Bluetooth until you ask. While it is connected to the Mac, your phone cannot use it. Newer firmware accepts only one owner, so a recorder that is bound in Feishu has to be unbound there first, which can erase the recordings on it. Export them before. Glyph is not affiliated with Anker, soundcore or Feishu.
+**soundcore Work recorder.** Choose **Connect the Recorder** in the menu bar menu, then press the recorder to start and press it again to finish. Glyph never looks for it by itself, and does not use Bluetooth until you ask. While it is connected to the Mac, your phone cannot use it. Newer firmware accepts only one owner, so a recorder that is bound to an account in another app has to be unbound there first, which can erase the recordings on it. Export them before. Glyph is not affiliated with Anker or soundcore.
 
 **Scripts.** Turn on **Let links control Glyph** on the **Devices** page. Then open `glyph://toggle`, `glyph://start`, `glyph://finish` or `glyph://cancel`, for example with `open -g glyph://toggle`.
 
@@ -89,7 +89,7 @@ One recording can last up to ten minutes.
 | Qwen3-ASR 0.6B | 4.2% | 13.3% | 1.0 GB |
 | Apple's recognizer | 24.5% | 36.4% | none |
 
-Errors are counted per Chinese character and English word, on sentences that mix both languages. The samples are small, 14 synthetic sentences and 40 recordings from the [ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) corpus, so use the numbers to compare engines and not as a benchmark.
+This is the hard case: people who switch between English and Chinese in the middle of a sentence, with errors counted per English word and Chinese character. The samples are small, 14 synthetic sentences and 40 recordings from the [ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) corpus, so use the numbers to compare engines and not as a benchmark.
 
 Tidying up uses Qwen3.5 2B, another 1.7 GB. It is optional.
 
