@@ -16,6 +16,7 @@ enum TextInserter {
         return all
     }()
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
 
     /// The text field of Glyph itself that is being typed in. It needs no synthetic key presses.
     static var ownEditor: NSTextView? {
@@ -33,7 +34,7 @@ enum TextInserter {
 
         let board = NSPasteboard.general
         guard delivery != .copyOnly else {
-            board.clearContents()
+            board.emptyForThisMac()
             board.setString(text, forType: .string)
             return .copied
         }
@@ -43,8 +44,9 @@ enum TextInserter {
         // Without standing permission, reading the old clipboard would pop up a system alert
         // in the middle of a dictation. Then it is simply replaced.
         guard board.accessBehavior == .alwaysAllow else {
-            board.clearContents()
+            board.emptyForThisMac()
             board.setString(text, forType: .string)
+            board.setData(Data(), forType: transient)
             pressPaste()
             return .inserted
         }
@@ -58,7 +60,7 @@ enum TextInserter {
     static func lend(_ text: String, on board: NSPasteboard) {
         let old = borrowed.flatMap { $0.change == board.changeCount ? $0.items : nil } ?? snapshot(board)
         let promise = TextPromise(text)
-        board.clearContents()
+        board.emptyForThisMac()
         board.writeObjects([promise.item(marked: transient)])
         let ours = board.changeCount
         borrowed = (old, ours)
@@ -71,7 +73,9 @@ enum TextInserter {
             }
             guard board.changeCount == ours else { return }
             borrowed = nil
-            board.clearContents()
+            // A copied password was probably not meant for other devices in the first place.
+            let isSecret = old.contains { $0.types.contains(concealed) }
+            if !promise.wasTaken || isSecret { board.emptyForThisMac() } else { board.clearContents() }
             // Nobody took it. A promise is gone when Glyph quits, so leave the text itself.
             if !promise.wasTaken { board.setString(text, forType: .string) } else if !old.isEmpty { board.writeObjects(old) }
         }
@@ -81,7 +85,7 @@ enum TextInserter {
     /// clipboard, so we notice when the app takes it. If nobody does, there was nowhere to type.
     private static func pasteAndWatch(_ text: String, on board: NSPasteboard) async -> Outcome {
         let promise = TextPromise(text)
-        board.clearContents()
+        board.emptyForThisMac()
         board.writeObjects([promise.item(marked: transient)])
         let ours = board.changeCount
         pressPaste()
@@ -91,7 +95,7 @@ enum TextInserter {
         }
         // A promise is gone when Glyph quits. Leave the text itself.
         if board.changeCount == ours {
-            board.clearContents()
+            board.emptyForThisMac()
             board.setString(text, forType: .string)
         }
         return .copied
@@ -178,6 +182,11 @@ enum TextInserter {
             return copy
         }
     }
+}
+
+private extension NSPasteboard {
+    /// What is put on it next is not offered to the phone or to another Mac nearby.
+    func emptyForThisMac() { prepareForNewContents(with: .currentHostOnly) }
 }
 
 private final class TextPromise: NSObject, NSPasteboardItemDataProvider {

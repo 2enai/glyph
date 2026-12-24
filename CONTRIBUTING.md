@@ -9,6 +9,7 @@ Two things guide what goes in. Nothing the user says leaves the Mac. And the int
 ```bash
 scripts/build.sh            # dist/Glyph.app
 scripts/build.sh --install  # and move it to /Applications
+scripts/build.sh --release  # and pack it into a zip for others, with a temporary signature
 ```
 
 Xcode 26 is enough, the Metal Toolchain is not needed: the script downloads the compiled MLX shaders from PyPI and checks them. When you update mlx-swift, update `METAL_URL` and `METAL_SHA` in the script as well.
@@ -21,11 +22,11 @@ Permissions are tied to the signature. With an Apple Development certificate in 
 | --- | --- |
 | `Sources/Glyph/App` | start, menu bar, state, preferences |
 | `Sources/Glyph/Dictation` | one dictation from microphone to text field, and the floating window |
-| `Sources/Glyph/Triggers` | keyboard shortcut and external buttons |
+| `Sources/Glyph/Triggers` | keyboard shortcut, external buttons, and the soundcore Work recorder |
 | `Sources/Glyph/Settings` | the settings window, one file per page |
 | `Sources/Glyph/Brand` | the ink ring and the icons made from it |
 | `Sources/Glyph/Dev` | self-test and developer commands |
-| `Sources/GlyphCore` | logic without models or windows: tap detection, focus rules, splitting long speech, checking edits, downloads |
+| `Sources/GlyphCore` | logic without models or windows: tap detection, focus rules, splitting long speech, checking edits, downloads, the language of the recorder |
 | `Sources/QwenASR` | Qwen3-ASR and the tidying model, partly from mlx-audio-swift |
 | `Sources/glyph-eval` | command line tool that measures recognition errors |
 
@@ -35,7 +36,7 @@ Permissions are tied to the signature. With an Apple Development certificate in 
 
 Whatever takes understanding is left to the model: which words are fillers, what somebody meant to say after "no wait". Please do not add lists of phrases for that, improve the prompts and examples in `TextPolisher` instead. Whatever has one right answer is plain code, such as the full stop that a user has switched off. Code also has the last word: `PolishGuard` compares every answer with what was said, and if in doubt the user's own words stay.
 
-`glyph-eval polish <model folder> <lines.txt>` shows what the model answers, what the guard says and what comes out.
+After `scripts/build.sh`, `swift run -c release glyph-eval polish <model folder> <lines.txt>` shows what the model answers, what the guard says and what comes out.
 
 ## Test
 
@@ -56,6 +57,7 @@ scripts/selftest.sh typing settings   # some sections
 | `overlap` | the next dictation before the last one is done, Esc in between, and the clipboard |
 | `recorder` | dictating through a soundcore Work recorder, which is simulated. Looking for one uses Bluetooth but never connects |
 | `hardware` | every microphone, permissions, loading models. `GLYPH_MIC=<name>` tests only that one |
+| `speed` | nothing, it only measures, and runs only when you name it |
 | `typing` | the shortcut in all variants, and nine kinds of focus |
 | `apps` | TextEdit, Terminal, Chrome and VS Code, each with an empty profile |
 | `settings` | every control in the settings window, and the menu bar menu |

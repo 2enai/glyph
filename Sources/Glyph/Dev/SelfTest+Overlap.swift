@@ -81,6 +81,15 @@ extension SelfTest {
         app.prefs.sounds = false
         dictation.simulatedAudio = audio
 
+        // Links are for those who switched them on.
+        let delegate = AppDelegate(app: app), link = URL(string: "glyph://start")!
+        delegate.application(NSApp, open: [link])
+        check("a link cannot start it unasked", !phase.isBusy && phase != .idle, "\(phase)")
+        app.prefs.allowsLinks = true
+        delegate.application(NSApp, open: [link])
+        check("one that is allowed can", phase == .recording, "\(phase)")
+        dictation.cancel()
+
         // A clipboard of its own, so that nobody's is touched.
         let board = NSPasteboard(name: .init("com.2en.glyph.selftest"))
         func put(_ text: String) { board.clearContents(); board.setString(text, forType: .string) }

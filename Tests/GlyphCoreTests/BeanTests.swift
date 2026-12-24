@@ -46,7 +46,7 @@ private final class FakeBean {
             var info = [UInt8](repeating: 0, count: 56)
             info[1] = 7
             info.replaceSubrange(3..<8, with: Array((needsOwner ? "05.00" : "04.92").utf8))
-            info.replaceSubrange(8..<24, with: Array("007f1d04cca30001".utf8))
+            info.replaceSubrange(8..<24, with: Array("0123456789abcdef".utf8))
             say(0x01, 0x01, info)
         case (0x2E, 0x01):
             let (secret, key) = try agree(body)
@@ -110,7 +110,7 @@ private final class FakeBean {
     @Test func olderFirmwareNeedsNoOwner() throws {
         let (_, events) = try connect(FakeBean(needsOwner: false))
         guard case .info(let info) = events.first else { Issue.record("no info"); return }
-        #expect(info.firmware == "04.92" && info.battery == 80 && info.serial == "007f1d04cca30001" && !info.isRecording)
+        #expect(info.firmware == "04.92" && info.battery == 80 && info.serial == "0123456789abcdef" && !info.isRecording)
         #expect(events.last == .ready)
     }
 

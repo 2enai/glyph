@@ -203,6 +203,7 @@ extension SelfTest {
             quiet.activates = false
             _ = try? await NSWorkspace.shared.open([URL(string: "glyph://\(command)")!], withApplicationAt: Bundle.main.bundleURL, configuration: quiet)
         }
+        app.prefs.allowsLinks = true
         delegate.application(NSApp, open: [URL(string: "glyph://start")!])
         check("glyph://start", await started())
         delegate.application(NSApp, open: [URL(string: "glyph://cancel")!])

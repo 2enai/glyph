@@ -14,13 +14,22 @@ Press Control twice, talk, press it once more. The text appears where your curso
 - **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Only model downloads use the network.
 - **Live.** Text shows up while you talk, usually final within a second after you stop.
 - **Tidy, not creative.** A small language model removes fillers and keeps the corrected version when you correct yourself. Every edit is checked by plain code. If it changed what you said, your own words are used.
-- **Any trigger.** Control, Option or Command, a foot pedal, a gamepad, a Stream Deck, a script.
+- **Any trigger.** Control, Option or the right Command key, a foot pedal, a gamepad, a Stream Deck, a script, a soundcore Work recorder.
 
 Needs a Mac with Apple silicon and macOS 26. The interface is in English and Chinese. It follows the system, or pick one in General.
 
 ## Install
 
-There is no ready-made download yet, so you build it yourself. You need Xcode 26.
+### Download
+
+1. Get the zip from [Releases](https://github.com/2enai/glyph/releases/latest), unpack it, and move Glyph into Applications before you open it.
+2. Open it. macOS refuses, because this app is not notarized: Apple has not checked it. If you trust it anyway, go to System Settings > Privacy & Security and click **Open Anyway**. If not, build it yourself.
+
+After an update, macOS wants the permissions again. If the switch for Glyph is already on, remove Glyph from the list and add it again.
+
+### Build it yourself
+
+You need Xcode 26. The first build takes several minutes.
 
 ```bash
 git clone https://github.com/2enai/glyph.git
@@ -28,14 +37,18 @@ cd glyph
 scripts/build.sh --install
 ```
 
-This puts Glyph into `/Applications`. Open it, click the ring and try a sentence. To use the shortcut everywhere, follow the steps on the **Get Started** page:
+This puts Glyph into `/Applications`, signed with the Apple Development certificate in your keychain. Without one it gets a temporary signature, and macOS asks for the permissions again after every build.
 
-1. **Microphone**: click Allow.
-2. **Accessibility**: turn Glyph on in System Settings. It is needed to notice the shortcut and to put text into other apps.
-3. **Dictation**: macOS may use the same shortcut for its own dictation. Change it there, or pick another key for Glyph under **General**.
-4. **Speech model**: click Download. An interrupted download continues where it stopped.
+### Set up
 
-Glyph is signed with the Apple Development certificate in your keychain. Without one it gets a temporary signature, and macOS asks for the permissions again after every build.
+The **Get Started** page lists what is missing:
+
+1. **Speech model**: click Download. It is 2.5 GB, or 1.0 GB if you first choose the small one under **Recognition**. An interrupted download continues where it stopped. Then you can click the ring and try a sentence.
+2. **Microphone**: click Allow.
+3. **Accessibility**: turn Glyph on in System Settings. It is needed to notice the shortcut and to put text into other apps.
+4. **Dictation**: macOS may use the same shortcut for its own dictation. Change it there, or pick another key for Glyph under **General**.
+
+After that Glyph lives in the menu bar. To get the window back, open Glyph again from Applications.
 
 ## Use
 
@@ -46,7 +59,7 @@ Glyph is signed with the Apple Development certificate in your keychain. Without
 | push to talk | hold the second press, let go to finish |
 | cancel | press esc |
 | undo a cancel | click your words next to ↩ in the menu bar menu, within five minutes |
-| copy the last text again | click it in the menu bar menu |
+| copy the last text again | click it in the menu bar menu, if Glyph keeps a history |
 
 Where the text goes:
 
@@ -62,9 +75,11 @@ One recording can last up to ten minutes.
 
 **Writing style.** Under **Recognition** you can leave out the full stop at the end, for example for chat, and the space between Chinese and English.
 
-**Devices.** On the **Devices** page click **Connect a Button**, then press the button on your pedal, macro pad, presenter or gamepad. Glyph does not swallow the key the device sends, so if it types a character, first remap it to F13–F19.
+**Devices.** On the **Devices** page click **Connect a Button**, then press the button on your pedal, macro pad, presenter or gamepad. This needs the Input Monitoring permission, and Glyph has to be opened again after you grant it. Once a button is chosen, Glyph listens to that device only. It does not swallow the key the device sends, so if it types a character, first remap it to F13–F19.
 
-**Scripts.** Open `glyph://toggle`, `glyph://start`, `glyph://finish` or `glyph://cancel`, for example with `open -g glyph://toggle`.
+**soundcore Work recorder.** Choose **Connect the Recorder** in the menu bar menu, then press the recorder to start and press it again to finish. Glyph never looks for it by itself, and does not use Bluetooth until you ask. While it is connected to the Mac, your phone cannot use it. Newer firmware accepts only one owner, so a recorder that is bound in Feishu has to be unbound there first, which can erase the recordings on it. Export them before. Glyph is not affiliated with Anker, soundcore or Feishu.
+
+**Scripts.** Turn on **Let links control Glyph** on the **Devices** page. Then open `glyph://toggle`, `glyph://start`, `glyph://finish` or `glyph://cancel`, for example with `open -g glyph://toggle`.
 
 ## Models
 
@@ -74,7 +89,7 @@ One recording can last up to ten minutes.
 | Qwen3-ASR 0.6B | 4.2% | 13.3% | 1.0 GB |
 | Apple's recognizer | 24.5% | 36.4% | none |
 
-Errors are counted per Chinese character and English word, on sentences that mix both languages. The samples are small, 14 synthetic sentences and 40 real recordings, so use the numbers to compare engines and not as a benchmark.
+Errors are counted per Chinese character and English word, on sentences that mix both languages. The samples are small, 14 synthetic sentences and 40 recordings from the [ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) corpus, so use the numbers to compare engines and not as a benchmark.
 
 Tidying up uses Qwen3.5 2B, another 1.7 GB. It is optional.
 
@@ -82,10 +97,12 @@ On an M1 Pro, 6 to 8 seconds of speech take 0.4 to 1.5 seconds after you stop. W
 
 ## Privacy
 
-- Audio stays in memory and is dropped as soon as it is recognized. After a cancel it is kept for five minutes, so that you can recover it.
-- Nothing you say leaves the Mac. Glyph only goes online to download models, each checked against a pinned SHA-256. Language files for Apple's recognizer are downloaded by macOS.
-- The shortcut listener looks at the trigger key, esc, and whether any other key was pressed. It does not record which one.
-- The last 100 texts are kept on this Mac. You can turn that off under **General**.
+- Audio stays in memory and is dropped as soon as it is recognized. After a cancel or an error it is kept for five minutes, so that you can recover it. What you record with a soundcore Work also stays on the recorder.
+- Nothing you say leaves the Mac, and text that Glyph puts on the clipboard is not offered to your other devices.
+- Glyph only goes online to download models, from Hugging Face or ModelScope. It asks both which one is faster, unless you choose one under **Recognition**. Every file is checked against a SHA-256 in the source code. Language files for Apple's recognizer are downloaded by macOS.
+- The shortcut listener looks at the trigger key, esc, and whether any other key or mouse button was pressed. It does not record which one.
+- The last 100 texts are kept on this Mac, together with what you said before it was tidied up. They are not encrypted. You can turn that off under **General**.
+- Links that start a recording are ignored until you allow them, because any app or web page could open one.
 
 ## Contributing
 

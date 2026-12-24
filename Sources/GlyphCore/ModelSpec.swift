@@ -1,7 +1,8 @@
 import Foundation
 
-/// The local models Glyph can use. Every file is pinned to a revision and a SHA-256, so
-/// Hugging Face and ModelScope are interchangeable and nothing unexpected gets loaded.
+/// The local models Glyph can use. Every file is checked against a SHA-256, so Hugging Face and
+/// ModelScope are interchangeable and nothing unexpected gets loaded. The revision is for
+/// Hugging Face; ModelScope always serves its newest one.
 public struct ModelSpec: Sendable, Identifiable, Hashable {
     public struct File: Sendable, Hashable {
         public let path: String

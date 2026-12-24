@@ -193,7 +193,7 @@ enum DevTools {
             ("listening", .recording, ""),
             ("live", .recording, "帮我把这个 PR merge 到 main branch"),
             ("copied", .copied, "我们定在下周一上线，然后你通知一下 QA。"),
-            ("long", .recording, "然后我会说中文或者英文或者中英夹杂，你去识别这个语音输入。如果已经 focus 在某一个输入框当中，那么就直接把我输入的内容输入进去。如果没有在这个输入框中，那你就复制到粘贴板。然后这个语音输入需要具备 AI 的功能。"),
+            ("long", .recording, "这个页面我看了一下，首屏加载还是有点慢，你先把 hero 那张图压缩一下，然后列表改成 lazy load。另外 Safari 上那个 sticky header 会抖，你也顺便查一下是什么原因，修好以后截图发到群里，我们下午一起过一遍。"),
             ("failed", .failed(L("没听到说话")), ""),
         ]
         for dark in [false, true] { for (name, phase, text) in states {
@@ -220,7 +220,7 @@ enum DevTools {
             ("off", .off), ("searching", .searching), ("missing", .notFound), ("taken", .taken), ("free", .free), ("button", .waitingForButton), ("ready", .ready),
         ]
         for (name, state) in states {
-            app.bean.stage(state, .init(firmware: "05.00", serial: "007f1d04cca30001", battery: 80, isRecording: false))
+            app.bean.stage(state, .init(firmware: "05.00", serial: "0123456789abcdef", battery: 80, isRecording: false))
             let window = SettingsView.window(app: app)
             window.setFrameOrigin(CGPoint(x: -4000, y: -4000))
             window.orderFrontRegardless()

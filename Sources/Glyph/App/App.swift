@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func application(_ application: NSApplication, open urls: [URL]) {
         // `open` without -g brings Glyph forward. Step back so the text lands where the user was.
         if NSApp.isActive, window?.isVisible != true { previousApp?.activate() }
+        guard app.prefs.allowsLinks else { return app.dictation.tell(L("链接控制没有打开，在“外接设备”里可以打开")) }
         for url in urls where url.scheme == "glyph" {
             switch url.host() {
             case "toggle": app.dictation.toggle()

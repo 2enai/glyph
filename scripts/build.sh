@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds dist/Glyph.app. Pass --install to also copy it to /Applications.
+# Builds dist/Glyph.app. Pass --install to also move it to /Applications, or --release to also
+# pack it into dist/Glyph-<version>.zip for others to download.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,6 +29,23 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" dist/Glyph.iconset
 cp "$BIN/Glyph" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
 cp ThirdPartyNotices.md "$APP/Contents/Resources/"
+# The app contains these libraries, so it has to carry their licenses.
+LICENSES="$APP/Contents/Resources/Licenses"
+mkdir "$LICENSES"
+cp LICENSE "$LICENSES/Glyph.txt"
+for package in .build/checkouts/*/; do
+    for file in "$package"{LICENSE,NOTICE}*; do
+        name=$(basename "$file")
+        if [[ -f $file ]]; then cp "$file" "$LICENSES/$(basename "$package")-${name%%.*}.txt"; fi
+    done
+done
+MLX=.build/checkouts/mlx-swift/Source/Cmlx
+cp "$MLX/mlx/LICENSE" "$LICENSES/mlx-LICENSE.txt"
+cp "$MLX/mlx/ACKNOWLEDGMENTS.md" "$LICENSES/mlx-ACKNOWLEDGMENTS.txt"
+for header in mlx/small_vector.h mlx/backend/metal/kernels/{expm1f,cexpf}.h; do
+    # Their terms stand in comments above the code.
+    awk '/^#include|^#pragma/ {next} /^\/\// || /^$/ {print; next} {exit}' "$MLX/mlx/$header" > "$LICENSES/mlx-$(basename "$header" .h).txt"
+done
 cp -R Resources/*.lproj "$APP/Contents/Resources/"
 # The one place inside a signed bundle where mlx-swift looks for its shaders.
 METAL_DIR="$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
@@ -39,10 +57,19 @@ rm -rf dist/Glyph.iconset
 
 # A stable identity keeps the permissions granted to Glyph valid across rebuilds.
 IDENTITY=$(security find-identity -v -p codesigning | awk '/Apple Development|Developer ID Application/ {print $2; exit}')
+# A download must not depend on the certificate of one developer, which can expire or be revoked.
+if [[ "${1:-}" == "--release" ]]; then IDENTITY=-; fi
 codesign --force --options runtime --timestamp=none --entitlements Resources/Glyph.entitlements \
     --sign "${IDENTITY:--}" "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP"
+
+if [[ "${1:-}" == "--release" ]]; then
+    ZIP="dist/Glyph-$(defaults read "$PWD/$APP/Contents/Info" CFBundleShortVersionString).zip"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+    shasum -a 256 "$ZIP"
+fi
 
 if [[ "${1:-}" == "--install" ]]; then
     TARGET=/Applications/Glyph.app

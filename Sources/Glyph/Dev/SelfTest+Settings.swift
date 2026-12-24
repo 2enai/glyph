@@ -315,6 +315,7 @@ extension SelfTest {
         await pause(0.2)
         await click(find("AXButton", "解除"), "forget button")
         check("device: can be removed", prefs.device == nil)
+        await toggle("允许用链接控制") { prefs.allowsLinks }
 
         prefs.history = [HistoryItem(text: "第一条"), HistoryItem(text: "第二条", raw: "呃第二条")]
         await open(.history)

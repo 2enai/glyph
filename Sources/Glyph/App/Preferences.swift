@@ -96,6 +96,8 @@ final class Preferences {
     var microphoneUID: String? { didSet { save(microphoneUID, "microphoneUID") } }
     var vocabulary: [String] { didSet { save(vocabulary, "vocabulary") } }
     var corrections: [Correction] { didSet { save(corrections, "corrections") } }
+    /// Whether glyph:// links work. Any app can open them, and web pages can too.
+    var allowsLinks: Bool { didSet { save(allowsLinks, "allowsLinks") } }
     var device: DeviceBinding? { didSet { save(device, "device") } }
     var bean: BeanRecord? { didSet { save(bean, "bean") } }
     var downloadSource: DownloadSource { didSet { save(downloadSource, "downloadSource") } }
@@ -128,6 +130,7 @@ final class Preferences {
         microphoneUID = load("microphoneUID", nil)
         vocabulary = load("vocabulary", Self.starterVocabulary)
         corrections = load("corrections", [])
+        allowsLinks = load("allowsLinks", false)
         device = load("device", nil)
         bean = load("bean", nil)
         downloadSource = load("downloadSource", .automatic)

@@ -144,7 +144,9 @@
 "Stream Deck、快捷指令、Hammerspoon" = "Stream Deck, Shortcuts, Hammerspoon";
 "开始或完成" = "Start or finish";
 "开始" = "Start";
-"让它们打开上面的网址，或在终端运行 open -g glyph://toggle。" = "Have them open these links, or run open -g glyph://toggle in a terminal.";
+"打开后，别的 app 可以用链接让 Glyph 开始录音，网页在浏览器问过你之后也可以。在终端里用 open -g glyph://toggle。" = "When this is on, other apps can start a recording with a link, and so can web pages once the browser has asked you. In a terminal, use open -g glyph://toggle.";
+"允许用链接控制" = "Let links control Glyph";
+"链接控制没有打开，在“外接设备”里可以打开" = "Links are off. You can turn them on under Devices";
 
 /* History */
 "改正" = "Correct";

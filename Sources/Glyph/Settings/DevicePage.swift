@@ -4,6 +4,7 @@ struct DevicePage: View {
     let app: AppState
 
     var body: some View {
+        @Bindable var prefs = app.prefs
         Sheet(title: Page.device.title) {
             BeanBlock(app: app)
 
@@ -29,11 +30,14 @@ struct DevicePage: View {
                 }
             }
 
-            Block(title: "Stream Deck、快捷指令、Hammerspoon", note: "让它们打开上面的网址，或在终端运行 open -g glyph://toggle。") {
-                link("开始或完成", "glyph://toggle")
-                link("开始", "glyph://start")
-                link("完成", "glyph://finish")
-                link("取消", "glyph://cancel")
+            Block(title: "Stream Deck、快捷指令、Hammerspoon", note: "打开后，别的 app 可以用链接让 Glyph 开始录音，网页在浏览器问过你之后也可以。在终端里用 open -g glyph://toggle。") {
+                Switch("允许用链接控制", isOn: $prefs.allowsLinks)
+                if prefs.allowsLinks {
+                    link("开始或完成", "glyph://toggle")
+                    link("开始", "glyph://start")
+                    link("完成", "glyph://finish")
+                    link("取消", "glyph://cancel")
+                }
             }
         }
         .onDisappear { app.stopLearning() }
