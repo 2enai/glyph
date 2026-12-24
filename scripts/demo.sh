@@ -1,5 +1,5 @@
 #!/bin/bash
-# Films docs/demo.gif again: two sentences spoken by macOS, recognized by dist/Glyph.app.
+# Films docs/dictation.gif again: two sentences spoken by macOS, recognized by dist/Glyph.app.
 # Needs ffmpeg and the downloaded models. Nothing appears on screen.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,5 +19,5 @@ mkdir "$WORK/frames"
 dist/Glyph.app/Contents/MacOS/Glyph --demo "$WORK/frames" "$WORK/plain.wav" "$WORK/corrected.wav"
 ffmpeg -v error -y -f concat -i "$WORK/frames/frames.txt" -vf \
     "fps=20,mpdecimate=hi=1:lo=1:frac=0,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
-    -fps_mode vfr docs/demo.gif
-ls -lh docs/demo.gif | awk '{print $NF, $5}'
+    -fps_mode vfr docs/dictation.gif
+ls -lh docs/dictation.gif | awk '{print $NF, $5}'

@@ -68,7 +68,7 @@ To try audio files without any of that:
 
 ```bash
 /Applications/Glyph.app/Contents/MacOS/Glyph --simulate recording.wav   # 16 kHz mono
-scripts/demo.sh   # films docs/demo.gif again from dist/Glyph.app, needs ffmpeg
+scripts/demo.sh   # films docs/dictation.gif again from dist/Glyph.app, needs ffmpeg
 ```
 
 Set `GLYPH_ENGINE` to `qwenSmall` or `apple` to use another engine.

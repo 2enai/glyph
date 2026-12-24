@@ -8,7 +8,7 @@
 
 Press Control twice, talk, press it once more. The text appears where your cursor is. Made for people who talk to their AI all day, and it works just as well for email. Speak any language [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) knows.
 
-<p align="center"><img src="docs/demo.gif" width="640" alt="Pressing Control twice, talking, and pressing it once more: a request to fix a web page appears in a text field, then a sentence in which Friday was corrected to Monday"></p>
+<p align="center"><img src="docs/dictation.gif" width="640" alt="Pressing Control twice, talking, and pressing it once more: a request to fix a web page appears in a text field, then a sentence in which Friday was corrected to Monday"></p>
 <p align="center"><img src="docs/settings.png" width="640" alt="The settings window: an ink ring that starts a dictation, on a foggy background"></p>
 
 - **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Only model downloads use the network.

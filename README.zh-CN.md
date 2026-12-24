@@ -8,7 +8,7 @@
 
 双击 Control 说话，中文、英文、中英夹杂都行，文字直接进输入框。Qwen3-ASR 认识的其他语言也可以。
 
-<p align="center"><img src="docs/demo.gif" width="640" alt="双击 Control 说话，再按一下：一句英文需求进了输入框；第二句把周五改口成周一，只留下周一"></p>
+<p align="center"><img src="docs/dictation.gif" width="640" alt="双击 Control 说话，再按一下：一句英文需求进了输入框；第二句把周五改口成周一，只留下周一"></p>
 <p align="center"><img src="docs/settings.png" width="640" alt="设置窗口：雾色背景上的一个墨环，点一下就开始说话"></p>
 
 需要 Apple 芯片和 macOS 26。界面有中文和英文，默认跟随系统，也可以在“通用”页里选。
