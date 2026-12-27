@@ -43,6 +43,7 @@ final class AppState {
     init(prefs: Preferences, store: ModelStore = ModelStore()) {
         self.prefs = prefs
         self.store = store
+        prefs.keepLargeModel(store.isInstalled)
         dictation = DictationController(prefs: prefs, store: store)
         refreshModels()
         refreshKeyConflicts()

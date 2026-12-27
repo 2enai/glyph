@@ -143,7 +143,7 @@ final class Preferences {
         }
         trigger = load("trigger", .control)
         tapsOnce = load("tapsOnce", false)
-        engine = load("engine", .qwenLarge)
+        engine = load("engine", .qwenSmall)
         appleLocale = load("appleLocale", Language.isChineseRead ? "zh-CN" : "en-US")
         polish = load("polish", true)
         livePreview = load("livePreview", true)
@@ -164,6 +164,11 @@ final class Preferences {
 
     private func save<T: Encodable>(_ value: T, _ key: String) {
         defaults.set(try? JSONEncoder().encode(value), forKey: key)
+    }
+
+    /// The large model was the default up to 1.3. Whoever has it and never chose keeps it.
+    func keepLargeModel(_ isInstalled: (ModelSpec) -> Bool) {
+        if defaults.data(forKey: "engine") == nil, isInstalled(.asrLarge) { engine = .qwenLarge }
     }
 
     func learn(_ correction: Correction) { corrections = Corrections.adding(correction, to: corrections) }

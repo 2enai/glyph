@@ -191,6 +191,19 @@ extension SelfTest {
         check("Apple's engine frees the big model", both - memory() > 0.5, String(format: "%.2f to %.2f GB", both, memory()))
         prefs.engine = .qwenSmall
 
+        // A Mac without settings starts with the small model, unless the large one is there from before.
+        let domain = "com.2en.glyph.selftest.new"
+        UserDefaults.standard.removePersistentDomain(forName: domain)
+        let new = Preferences(domain: domain)
+        new.keepLargeModel { _ in false }
+        check("the small model is the default", new.engine == .qwenSmall, "\(new.engine)")
+        new.keepLargeModel { _ in true }
+        check("who has the large one keeps it", new.engine == .qwenLarge, "\(new.engine)")
+        new.engine = .qwenSmall
+        new.keepLargeModel { _ in true }
+        check("but not after choosing the small one", new.engine == .qwenSmall, "\(new.engine)")
+        UserDefaults.standard.removePersistentDomain(forName: domain)
+
         // The chosen model is not there, another one is.
         let store = ModelStore(root: URL(fileURLWithPath: folder + "/models")), small = ModelSpec.asrSmall
         try? FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)

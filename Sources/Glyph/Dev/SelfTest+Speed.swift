@@ -6,7 +6,7 @@ import GlyphCore
 extension SelfTest {
     static func speed() async {
         let dictation = app.dictation, clip = dictation.simulatedAudio!
-        if app.installed.contains(ModelSpec.asrLarge.id) { app.prefs.engine = .qwenLarge }
+        if app.installed.contains(ModelSpec.asrSmall.id) { app.prefs.engine = .qwenSmall }
         var marks: [(DictationController.Phase, Date)] = [], text = ""
         app.onPhaseChange = { marks.append(($0, Date())) }  // and no floating window
         dictation.deliverOverride = { text = $0; return .inserted }

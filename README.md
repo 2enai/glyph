@@ -43,7 +43,7 @@ This puts Glyph into `/Applications`, signed with the Apple Development certific
 
 The **Get Started** page lists what is missing:
 
-1. **Speech model**: click Download. It is 2.5 GB, or 1.0 GB if you first choose the small one under **Recognition**. An interrupted download continues where it stopped. Then you can click the ring and try a sentence.
+1. **Speech model**: click Download. It is 1.0 GB. The 1.7B model under **Recognition** is surer about English terms inside Chinese, 2.5 GB. An interrupted download continues where it stopped. Then you can click the ring and try a sentence.
 2. **Microphone**: click Allow.
 3. **Accessibility**: turn Glyph on in System Settings. It is needed to notice the shortcut and to put text into other apps.
 4. **Dictation**: macOS may use the same shortcut for its own dictation. Change it there, or pick another key for Glyph under **General**.
@@ -89,8 +89,8 @@ One recording can last up to ten minutes.
 
 | Engine | Errors, synthetic speech | Errors, real speech | Download |
 | --- | --- | --- | --- |
-| Qwen3-ASR 1.7B (default) | 1.9% | about 13.5% | 2.5 GB |
-| Qwen3-ASR 0.6B | 4.2% | 13.3% | 1.0 GB |
+| Qwen3-ASR 1.7B | 1.9% | about 13.5% | 2.5 GB |
+| Qwen3-ASR 0.6B (default) | 4.2% | 13.3% | 1.0 GB |
 | Apple's recognizer | 24.5% | 36.4% | none |
 
 This is the hard case: people who switch between English and Chinese in the middle of a sentence, with errors counted per English word and Chinese character. The samples are small, 14 synthetic sentences and 40 recordings from the [ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) corpus, so use the numbers to compare engines and not as a benchmark.
