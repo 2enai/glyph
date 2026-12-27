@@ -31,6 +31,7 @@ final class AppState {
     @ObservationIgnored private var keys: KeyTrigger!
     @ObservationIgnored let device = DeviceTrigger()
     let bean = BeanLink()
+    let updater = Updater()
     /// The dictation that the recorder brings the sound for.
     @ObservationIgnored private var isBeanDictation = false
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
@@ -70,6 +71,9 @@ final class AppState {
         bean.onEvent = { [weak self] in self?.beanEvent($0) }
         dictation.fetchBeginning = { [weak self] in await self?.bean.fetchBeginning() ?? [] }
         bean.onRecord = { [weak self] in self?.prefs.bean = $0 }
+        updater.isGoodMoment = { [weak self] in self?.dictation.isSettled != false && NSApp.modalWindow == nil }
+        updater.onFailure = { [weak self] in if !NSApp.isActive { self?.dictation.tell($0) } }
+        updater.onReplaced = { [weak self] in self?.restart() }
     }
 
     /// Everything the user still has to do before the shortcut works.
@@ -246,6 +250,25 @@ final class AppState {
         try? store.remove(spec)
         refreshModels()
         dictation.preload()
+    }
+
+    // MARK: Updates
+
+    func startUpdates() {
+        if prefs.updatedTo == updater.version { dictation.tell(L("已更新到 \(updater.version)")) }
+        if prefs.updatedTo != nil { prefs.updatedTo = nil }
+        for spec in ModelSpec.all where prefs.interruptedDownloads.contains(spec.id) { download(spec) }
+        if !prefs.interruptedDownloads.isEmpty { prefs.interruptedDownloads = [] }
+        updater.checkDaily(prefs.checksForUpdates)
+    }
+
+    private func restart() {
+        prefs.updatedTo = updater.newer?.version
+        prefs.interruptedDownloads = Array(downloads.keys)
+        try? Updater.open(Bundle.main.bundleURL, after: ProcessInfo.processInfo.processIdentifier)
+        // Asking macOS to quit can be refused, for example by an open dialog. See applicationWillTerminate.
+        UserDefaults.standard.synchronize()
+        _exit(0)
     }
 
     // MARK: Login item

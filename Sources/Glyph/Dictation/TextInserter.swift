@@ -55,6 +55,9 @@ enum TextInserter {
         return .inserted
     }
 
+    /// The text is there, and what was there before is still to come back.
+    static func isLending(on board: NSPasteboard = .general) -> Bool { borrowed?.change == board.changeCount }
+
     /// Puts the text on the clipboard until the app has taken it, then what was there before.
     /// A busy app takes it late, and must not get the old content instead.
     static func lend(_ text: String, on board: NSPasteboard) {

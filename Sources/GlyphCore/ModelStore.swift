@@ -153,7 +153,7 @@ public final class ModelStore: Sendable {
 }
 
 /// Streams one URL into a file, continuing after whatever is already there.
-private final class Fetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class Fetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let file: URL
     private let expected: Int64
     private let report: @Sendable (Int64) -> Void
@@ -192,7 +192,7 @@ private final class Fetcher: NSObject, URLSessionDataDelegate, @unchecked Sendab
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 200  // from a file, in tests
         guard code == 200 || code == 206 else { failure = ModelStore.Failure.http(code); return .cancel }
         do {
             // 200 means the server ignored the range and is sending everything again.

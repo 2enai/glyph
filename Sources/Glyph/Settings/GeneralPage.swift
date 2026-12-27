@@ -32,11 +32,34 @@ struct GeneralPage: View {
                 Switch("保留历史", "最近 100 条，只存在这台 Mac 上。关闭会清空", isOn: $prefs.keepHistory)
             }
             Block {
-                Line("Glyph \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")", "Glyph 自己不会联网检查更新") {
-                    Button("在 GitHub 上看新版本") { open("https://github.com/2enai/glyph/releases/latest") }
-                }
+                Line("Glyph \(app.updater.version)", updateDetail) { updateControl }
+                Switch("自动检查新版本", "每天问一次 GitHub。更新要你点了才会装", isOn: $prefs.checksForUpdates)
+                    .onChange(of: prefs.checksForUpdates) { app.updater.checkDaily(prefs.checksForUpdates) }
             }
         }
         .onAppear { login = app.launchesAtLogin; microphones = AudioDevices.inputs() }
+    }
+
+    private var updateDetail: LocalizedStringKey? {
+        switch app.updater.state {
+        case .failed(let why): "\(why)"
+        case .downloading: "下载完会自己重新打开"
+        case .current: "已经是最新版本"
+        default: app.updater.newer.map { "\($0.version) 可以更新了" }
+        }
+    }
+
+    @ViewBuilder private var updateControl: some View {
+        let updater = app.updater
+        if case .downloading(let part) = updater.state {
+            ProgressLine(part, "下载 Glyph", "取消") { updater.cancel() }
+        } else if updater.newer != nil {
+            HStack(spacing: 10) {
+                Button("看看改了什么") { NSWorkspace.shared.open(Updater.page) }
+                Button(updater.canReplace ? "更新" : "去下载") { updater.update() }
+            }
+        } else {
+            Button("检查更新") { Task { await updater.check() } }.disabled(updater.state == .checking)
+        }
     }
 }

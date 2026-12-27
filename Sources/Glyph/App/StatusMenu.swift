@@ -51,6 +51,7 @@ extension AppDelegate {
         menu.addItem(recorderLine())
 
         menu.addItem(.separator())
+        if let line = updateLine() { menu.addItem(line) }
         menu.addItem(MenuLine("openSettings", L("设置…"), .symbol("gearshape"), key: ",") { [self] in showSettings() })
         menu.addItem(MenuLine("quit", L("退出 Glyph"), .symbol("power"), key: "q") { NSApp.terminate(nil) })
     }
@@ -78,6 +79,16 @@ extension AppDelegate {
         ] {
             menu.addItem(MenuLine(id, title, isOn: prefs[keyPath: setting]) { prefs[keyPath: setting].toggle() })
         }
+    }
+
+    /// Only there when there is something to do.
+    private func updateLine() -> MenuLine? {
+        let updater = app.updater, icon = NSImage.symbol("arrow.down.circle")
+        guard let version = updater.newer?.version else { return nil }
+        if case .downloading(let part) = updater.state {
+            return MenuLine("updating", L("正在更新，\(part.formatted(.percent.precision(.fractionLength(0))))"), icon) { [self] in turn(to: .general) }
+        }
+        return MenuLine("update", updater.canReplace ? L("更新到 \(version)") : L("下载 \(version)…"), icon) { updater.update() }
     }
 
     private func recorderLine() -> MenuLine {

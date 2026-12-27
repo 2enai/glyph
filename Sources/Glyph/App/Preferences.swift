@@ -123,6 +123,11 @@ final class Preferences {
     var allowsLinks: Bool { didSet { save(allowsLinks, "allowsLinks") } }
     var device: DeviceBinding? { didSet { save(device, "device") } }
     var bean: BeanRecord? { didSet { save(bean, "bean") } }
+    var checksForUpdates: Bool { didSet { save(checksForUpdates, "checksForUpdates") } }
+    /// Glyph has just replaced itself with this version.
+    var updatedTo: String? { didSet { save(updatedTo, "updatedTo") } }
+    /// Models that were on their way then.
+    var interruptedDownloads: [String] { didSet { save(interruptedDownloads, "interruptedDownloads") } }
     var downloadSource: DownloadSource { didSet { save(downloadSource, "downloadSource") } }
     var history: [HistoryItem] { didSet { save(history, "history") } }
 
@@ -157,6 +162,9 @@ final class Preferences {
         allowsLinks = load("allowsLinks", false)
         device = load("device", nil)
         bean = load("bean", nil)
+        checksForUpdates = load("checksForUpdates", true)
+        updatedTo = load("updatedTo", nil)
+        interruptedDownloads = load("interruptedDownloads", [])
         downloadSource = load("downloadSource", .automatic)
         history = load("history", [])
         Language.current = interface

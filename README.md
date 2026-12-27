@@ -11,7 +11,7 @@ Press Control twice, talk, press it once more. The text appears where your curso
 <p align="center"><img src="docs/dictation.gif" width="640" alt="Pressing Control twice, talking, and pressing it once more: a request to fix a web page appears in a text field, then a sentence in which Friday was corrected to Monday"></p>
 <p align="center"><img src="docs/settings.png" width="640" alt="The settings window: an ink ring that starts a dictation, on a foggy background"></p>
 
-- **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Only model downloads use the network.
+- **Local.** Speech recognition (Qwen3-ASR) and tidying up (Qwen3.5) run on the GPU through [MLX](https://github.com/ml-explore/mlx-swift). Your voice and your text never leave the Mac.
 - **Live.** Text shows up while you talk, usually final within a second after you stop.
 - **Tidy, not creative.** A small language model removes fillers and keeps the corrected version when you correct yourself. Every edit is checked by plain code. If it changed what you said, your own words are used.
 - **Any trigger.** Fn, Control, Option or right Command, a foot pedal, a gamepad, a Stream Deck, a script, a soundcore Work recorder.
@@ -103,7 +103,8 @@ On an M1 Pro, 6 to 8 seconds of speech take 0.4 to 1.5 seconds after you stop. W
 
 - Audio stays in memory and is dropped as soon as it is recognized. After a cancel or an error it is kept for five minutes, so that you can recover it. What you record with a soundcore Work also stays on the recorder.
 - Nothing you say leaves the Mac, and text that Glyph puts on the clipboard is not offered to your other devices.
-- Glyph only goes online to download models, from Hugging Face or ModelScope. It asks both which one is faster, unless you choose one under **Recognition**. Every file is checked against a SHA-256 in the source code. Language files for Apple's recognizer are downloaded by macOS.
+- Glyph goes online to download models, from Hugging Face or ModelScope. It asks both which one is faster, unless you choose one under **Recognition**. Every file is checked against a SHA-256 in the source code. Language files for Apple's recognizer are downloaded by macOS.
+- Once a day Glyph asks GitHub for the newest version. You can turn that off under **General**. An update is installed only when you click it, and only if it is signed by the same developer. A Glyph without a certificate opens the download page instead.
 - The shortcut listener looks at the trigger key, esc, and whether any other key or mouse button was pressed. It does not record which one.
 - The last 100 texts are kept on this Mac, together with what you said before it was tidied up. They are not encrypted. You can turn that off under **General**.
 - Links that start a recording are ignored until you allow them, because any app or web page could open one.

@@ -75,19 +75,30 @@ extension ModelSpec {
     var sizeText: String { totalSize.formatted(.byteCount(style: .file)) }
 }
 
+/// How far a download is, and a button to stop it.
+struct ProgressLine: View {
+    let progress: Double, label: LocalizedStringKey, button: LocalizedStringKey, stop: () -> Void
+    init(_ progress: Double, _ label: LocalizedStringKey, _ button: LocalizedStringKey, stop: @escaping () -> Void) {
+        (self.progress, self.label, self.button, self.stop) = (progress, label, button, stop)
+    }
+    var body: some View {
+        HStack(spacing: 10) {
+            Capsule().fill(Color.figure.opacity(0.14)).frame(width: 110, height: 2)
+                .overlay(alignment: .leading) { Capsule().fill(Color.figure).frame(width: 110 * progress, height: 2) }
+                .accessibilityElement().accessibilityLabel(label)
+            Text(progress, format: .percent.precision(.fractionLength(0)))
+                .font(.system(size: 12)).monospacedDigit().frame(width: 38, alignment: .trailing)
+            Button(button, action: stop)
+        }
+    }
+}
+
 struct DownloadControl: View {
     let app: AppState
     let spec: ModelSpec
     var body: some View {
         if let progress = app.downloads[spec.id] {
-            HStack(spacing: 10) {
-                Capsule().fill(Color.figure.opacity(0.14)).frame(width: 110, height: 2)
-                    .overlay(alignment: .leading) { Capsule().fill(Color.figure).frame(width: 110 * progress, height: 2) }
-                    .accessibilityElement().accessibilityLabel("下载 \(spec.sizeText)")
-                Text(progress, format: .percent.precision(.fractionLength(0)))
-                    .font(.system(size: 12)).monospacedDigit().frame(width: 38, alignment: .trailing)
-                Button("暂停") { app.cancelDownload(spec) }
-            }
+            ProgressLine(progress, "下载 \(spec.sizeText)", "暂停") { app.cancelDownload(spec) }
         } else {
             VStack(alignment: .trailing, spacing: 5) {
                 if let here = app.leftovers[spec.id] {

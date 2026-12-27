@@ -52,6 +52,7 @@ enum SelfTest {
             case "speed": await speed()
             case "recorder": await recorder()
             case "overlap": await overlap()
+            case "update": await update()
             default: note("unknown section")
             }
             note(failures == 0 ? "DONE all passed" : "DONE \(failures) failed")

@@ -118,6 +118,9 @@ final class DictationController {
         }
     }
 
+    /// Nothing is lost when Glyph quits now.
+    var isSettled: Bool { phase == .idle && !isNextWaiting && unfinished == nil && !TextInserter.isLending() }
+
     func toggle() { phase == .recording || isNextWaiting ? finish() : start() }
 
     /// The text goes to `receiver` when there is one, otherwise to wherever the cursor is.

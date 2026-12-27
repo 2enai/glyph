@@ -17,6 +17,7 @@ enum DevTools {
         case "--target": TestTarget.run(folder: args[2])
         case "--install": Task { await install(Array(args.dropFirst(2))); exit(0) }
         case "--simulate": Task { await simulate(Array(args.dropFirst(2))); exit(0) }
+        case "--version": print(Updater().version); exit(0)
         case "--hide-keys": EnableSecureEventInput(); sleep(40); exit(0)
         case "--demo": Task { await demo(Array(args.dropFirst(3)), to: args[2]); exit(0) }
         default: return false
@@ -203,6 +204,19 @@ enum DevTools {
             window.close()
         }
         prefs.trigger = .control
+        let release = Release(Data(#"{"tag_name": "v9.0", "assets": [{"name": "Glyph-9.0.zip", "size": 1, "browser_download_url": "https://example.com"}]}"#.utf8))
+        for (name, offered, state) in [("offered", release, Updater.State.idle), ("loading", release, .downloading(0.43)), ("current", nil, .current),
+                                       ("refused", release, .failed(Updater.Failure.signature.localizedDescription))] {
+            app.updater.offer(offered, state)
+            app.page = .general
+            let window = SettingsView.window(app: app)
+            window.setFrameOrigin(CGPoint(x: -4000, y: -4000))
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(500))
+            capture(window.contentView!, "\(folder)/general-\(name).png")
+            window.close()
+        }
+        app.updater.offer(nil)
         // Somebody new, who stopped a download midway.
         let store = ModelStore(root: URL(fileURLWithPath: folder + "/models")), half = store.directory(.asrLarge).appending(path: "model.safetensors.partial")
         try? FileManager.default.createDirectory(at: store.directory(.asrLarge), withIntermediateDirectories: true)
