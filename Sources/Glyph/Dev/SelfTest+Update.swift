@@ -9,7 +9,7 @@ extension SelfTest {
         app.onPhaseChange = nil  // no floating window
         let files = FileManager.default, root = URL(fileURLWithPath: folder), old = root.appending(path: "Glyph.app")
         let source = root.appending(path: "latest.json")
-        guard let identity = identity(of: Bundle.main.bundleURL) else { return note("     NOT TESTED, this Glyph is not signed with a certificate") }
+        guard let (identity, home) = identity(of: Bundle.main.bundleURL) else { return note("     NOT TESTED, this Glyph is not signed with a certificate") }
 
         func version(_ app: URL) -> String { NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))?["CFBundleShortVersionString"] as? String ?? "none" }
         /// Offers a copy of this app as a release.
@@ -22,7 +22,7 @@ extension SelfTest {
             try Data("small".utf8).write(to: copy.appending(path: "Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"))
             run("/usr/bin/plutil", "-replace", "CFBundleShortVersionString", "-string", inside ?? number, copy.appending(path: "Contents/Info.plist").path)
             run("/usr/bin/plutil", "-replace", "LSMinimumSystemVersion", "-string", system, copy.appending(path: "Contents/Info.plist").path)
-            if let identity { run("/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp=none", "--sign", identity, copy.path) }
+            if let identity { run("/usr/bin/env", "HOME=\(home)", "codesign", "--force", "--options", "runtime", "--timestamp=none", "--sign", identity, copy.path) }
             change?(copy)
             try? files.removeItem(at: zip)
             run("/usr/bin/ditto", "-c", "-k", "--keepParent", copy.path, zip.path)
@@ -122,6 +122,8 @@ extension SelfTest {
             app.updater.offer(nil)
             check("and only when there is one", line("update") == nil, "\(menu().items.map(\.title))")
 
+            // A cancelled update leaves its download behind.
+            try Data("part".utf8).write(to: URL.cachesDirectory.appending(path: "com.2en.glyph/Glyph-98.9.zip"))
             var isTalking = true
             Task { await pause(3); isTalking = false }
             let start = Date()
@@ -146,13 +148,16 @@ extension SelfTest {
         } catch { check("could prepare the versions", false, "\(error)") }
     }
 
-    /// The certificate this app is signed with, the way `codesign` wants it.
-    private static func identity(of app: URL) -> String? {
+    /// The certificate this app is signed with, the way `codesign` wants it, and the home folder where `codesign` finds it.
+    /// The one for downloads has a keychain of its own, see scripts/build.sh.
+    private static func identity(of app: URL) -> (String, home: String)? {
         var code: SecStaticCode?, info: CFDictionary?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
               SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
               let leaf = ((info as? [CFString: Any])?[kSecCodeInfoCertificates] as? [SecCertificate])?.first else { return nil }
-        return Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02X", $0) }.joined()
+        let forDownloads = (SecCertificateCopySubjectSummary(leaf) as String?)?.hasPrefix("Developer ID") == true
+        let home = URL.homeDirectory.appending(path: forDownloads ? ".glyph-signing" : "").path
+        return (Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02X", $0) }.joined(), home)
     }
 
     private static func run(_ tool: String, _ arguments: String...) {

@@ -90,7 +90,11 @@ final class Updater {
         guard let signer = Self.signer(of: app) else { NSWorkspace.shared.open(Self.page); return }
         state = .downloading(0)
         work = Task {
-            let zip = URL.cachesDirectory.appending(path: "com.2en.glyph/Glyph-\(newer.version).zip")
+            let downloads = URL.cachesDirectory.appending(path: "com.2en.glyph"), zip = downloads.appending(path: "Glyph-\(newer.version).zip")
+            // Nobody comes back for what is here of another version.
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: downloads.path)) ?? [] where name.hasPrefix("Glyph-") && !name.hasPrefix(zip.lastPathComponent) {
+                try? FileManager.default.removeItem(at: downloads.appending(path: name))
+            }
             do {
                 // macOS runs a download from a read-only place until it is moved.
                 if app.path.contains("/AppTranslocation/") { throw Failure.notInApplications }
