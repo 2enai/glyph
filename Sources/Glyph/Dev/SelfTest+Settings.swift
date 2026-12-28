@@ -423,16 +423,23 @@ extension SelfTest {
 
         prefs.history = [HistoryItem(text: "会被清掉")]
         await open(.general)
-        for key in [TriggerKey.option, .fn, .rightCommand, .rightOption, .control, .off] {
+        for key in TriggerKey.allCases {
+            let others = prefs.triggers
             await choose(key.title, beside: "快捷键")
-            await check("shortcut menu \(key.title)", within: 1.5, "\(prefs.trigger)") { prefs.trigger == key }
+            await check("shortcut menu adds \(key.title)", within: 1.5, "\(prefs.keys)") { prefs.triggers == others.union([key]) }
             await pause(0.2)
-            check("asks how often only where it matters", (find("AXMenuButton", beside: "按几下开始") != nil) == key.canTapOnce)
+            let question = "\(key.name) 按几下开始"
+            check("asks how often only where it matters", (find("AXMenuButton", beside: question) != nil) == key.canTapOnce)
             guard key == .fn else { continue }
-            await choose("两下", beside: "按几下开始")
-            await check("press Fn twice", within: 1.5) { !prefs.startsWithOneTap }
-            await choose("一下，按住也行", beside: "按几下开始")
-            await check("press Fn once", within: 1.5) { prefs.startsWithOneTap }
+            await choose("两下", beside: question)
+            await check("press Fn twice", within: 1.5) { !prefs.startsWithOneTap(.fn) }
+            await choose("一下，按住也行", beside: question)
+            await check("press Fn once", within: 1.5) { prefs.startsWithOneTap(.fn) }
+        }
+        for key in TriggerKey.allCases {
+            await choose(key.title, beside: "快捷键")
+            await check("shortcut menu removes \(key.title)", within: 1.5, "\(prefs.keys)") { !prefs.triggers.contains(key) }
+            await pause(0.2)
         }
         if let device = AudioDevices.inputs().first(where: { $0.name.contains("MacBook") }) {
             await choose(device.name, beside: "麦克风")

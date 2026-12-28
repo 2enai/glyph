@@ -80,7 +80,7 @@ struct HUDView: View {
             if prefs.livePreview, !controller.liveText.isEmpty {
                 AnyView(transcript.opacity(controller.phase == .recording ? 1 : 0.6))
             } else if showsHint {
-                AnyView(Text("说话吧，再按一下 \(prefs.trigger.name) 完成").font(.system(size: 13)).opacity(0.55))
+                AnyView(Text("说话吧，再按一下 \(TriggerKey.names(prefs.keys)) 完成").font(.system(size: 13)).opacity(0.55))
             } else {
                 nil
             }
@@ -117,7 +117,7 @@ struct HUDView: View {
 
     /// Which keys to press, for the first few times.
     private var showsHint: Bool {
-        controller.phase == .recording && prefs.trigger != .off && prefs.keepHistory && prefs.history.count < 3
+        controller.phase == .recording && !prefs.triggers.isEmpty && prefs.keepHistory && prefs.history.count < 3
     }
 }
 

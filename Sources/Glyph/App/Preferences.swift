@@ -4,7 +4,7 @@ import GlyphCore
 import Observation
 
 enum TriggerKey: String, Codable, CaseIterable {
-    case control, fn, option, rightCommand, rightOption, off
+    case control, fn, option, rightCommand, rightOption
 
     var title: String {
         switch self {
@@ -13,7 +13,6 @@ enum TriggerKey: String, Codable, CaseIterable {
         case .option: "Option ⌥"
         case .rightCommand: L("右 Command ⌘")
         case .rightOption: L("右 Option ⌥")
-        case .off: L("不用键盘触发")
         }
     }
     /// How the key is named in running text.
@@ -24,7 +23,6 @@ enum TriggerKey: String, Codable, CaseIterable {
         case .option: "Option"
         case .rightCommand: L("右 Command")
         case .rightOption: L("右 Option")
-        case .off: ""
         }
     }
     /// Virtual key codes that count as this key.
@@ -35,7 +33,6 @@ enum TriggerKey: String, Codable, CaseIterable {
         case .option: [58, 61]
         case .rightCommand: [54]
         case .rightOption: [61]
-        case .off: []
         }
     }
     var flag: CGEventFlags {
@@ -44,11 +41,13 @@ enum TriggerKey: String, Codable, CaseIterable {
         case .fn: .maskSecondaryFn
         case .option, .rightOption: .maskAlternate
         case .rightCommand: .maskCommand
-        case .off: []
         }
     }
     /// The others are pressed all the time on the way to a shortcut.
     var canTapOnce: Bool { [.fn, .rightCommand, .rightOption].contains(self) }
+
+    /// "Control or Fn"
+    static func names(_ keys: [TriggerKey]) -> String { keys.map(\.name).joined(separator: L(" 或 ")) }
 }
 
 /// One button on one external device.
@@ -98,15 +97,13 @@ final class Preferences {
     var interface: Language { language ?? .preferred() }
     @ObservationIgnored var onLanguageChange = {}
 
-    var trigger: TriggerKey {
-        didSet {
-            save(trigger, "trigger")
-            if trigger != oldValue { tapsOnce = trigger == .fn }
-        }
-    }
-    var tapsOnce: Bool { didSet { save(tapsOnce, "tapsOnce") } }
-    /// Whether one tap is enough to start.
-    var startsWithOneTap: Bool { tapsOnce && trigger.canTapOnce }
+    /// Each of them works. Without any, only a device or a link starts.
+    var triggers: Set<TriggerKey> { didSet { save(triggers, "triggers") } }
+    /// The keys for which one tap is enough to start, whether they are in use or not.
+    var oneTapKeys: Set<TriggerKey> { didSet { save(oneTapKeys, "oneTapKeys") } }
+    /// The keys in use, always in the same order.
+    var keys: [TriggerKey] { TriggerKey.allCases.filter(triggers.contains) }
+    func startsWithOneTap(_ key: TriggerKey) -> Bool { key.canTapOnce && oneTapKeys.contains(key) }
     var engine: EngineChoice { didSet { save(engine, "engine") } }
     var appleLocale: String { didSet { save(appleLocale, "appleLocale") } }
     var polish: Bool { didSet { save(polish, "polish") } }
@@ -146,8 +143,12 @@ final class Preferences {
         func load<T: Decodable>(_ key: String, _ fallback: T) -> T {
             defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? fallback
         }
-        trigger = load("trigger", .control)
-        tapsOnce = load("tapsOnce", false)
+        // Up to 1.4 there was one key, or "off".
+        let only = TriggerKey(rawValue: load("trigger", "control"))
+        var oneTap: Set<TriggerKey> = [.fn]
+        if let only, only.canTapOnce { if load("tapsOnce", false) { oneTap.insert(only) } else { oneTap.remove(only) } }
+        triggers = load("triggers", only.map { [$0] } ?? [])
+        oneTapKeys = load("oneTapKeys", oneTap)
         engine = load("engine", .qwenSmall)
         appleLocale = load("appleLocale", Language.isChineseRead ? "zh-CN" : "en-US")
         polish = load("polish", true)

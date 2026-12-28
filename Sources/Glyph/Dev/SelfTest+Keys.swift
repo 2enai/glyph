@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import GlyphCore
 
-/// Every key that can start with one press. `KeyTrigger` takes the presses out before any other app
+/// Every key that can start with one press, and several at once. `KeyTrigger` takes the presses out before any other app
 /// sees them, so that this can run behind whatever somebody is doing.
 extension SelfTest {
     private static var foreignEvents = 0
@@ -14,7 +14,7 @@ extension SelfTest {
         func press(_ key: TriggerKey, down: Bool, with others: CGEventFlags = []) {
             let event = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: CGKeyCode(key.keyCodes.min()!), keyDown: down)!
             event.type = .flagsChanged
-            event.flags = down ? key.flag.union(others) : []
+            event.flags = down ? key.flag.union(others) : others
             event.post(tap: .cgSessionEventTap)
         }
         func tap(_ key: TriggerKey) async {
@@ -36,10 +36,11 @@ extension SelfTest {
         }, userInfo: nil)
         if let others { CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, others, 0), .commonModes) }
         defer { if let others { CFMachPortInvalidate(others) } }
-        func scene(_ key: TriggerKey, once: Bool, _ what: String, _ run: () async -> [Bool]) async {
-            app.prefs.trigger = key
-            app.prefs.tapsOnce = once
-            app.triggerKeyChanged()
+        func scene(_ keys: TriggerKey..., once: Bool, _ what: String, _ run: () async -> [Bool]) async {
+            app.prefs.triggers = Set(keys)
+            app.prefs.oneTapKeys = once ? Set(TriggerKey.allCases) : []
+            app.triggersChanged()
+            let name = keys.map(\.rawValue).joined(separator: " and ")
             for _ in 0..<6 {
                 let before = foreignEvents
                 let results = await run(), end = phase
@@ -47,18 +48,27 @@ extension SelfTest {
                 app.dictation.cancel()
                 await wait(3) { phase == .idle }
                 await pause(0.7)
-                if foreignEvents == before { return check("\(key.rawValue): \(what)", results.allSatisfy { $0 }, "\(results) \(end)") }
+                if foreignEvents == before { return check("\(name): \(what)", results.allSatisfy { $0 }, "\(results) \(end)") }
             }
-            note("     NOT TESTED, somebody is using the Mac: \(key.rawValue): \(what)")
+            note("     NOT TESTED, somebody is using the Mac: \(name): \(what)")
         }
 
-        check("Fn starts with one press, the others with two", TriggerKey.allCases.allSatisfy {
-            app.prefs.trigger = $0
-            return app.prefs.startsWithOneTap == ($0 == .fn)
-        })
-        app.prefs.trigger = .control
-        app.prefs.tapsOnce = true
-        check("Control always takes two", !app.prefs.startsWithOneTap)
+        check("Fn starts with one press, the others with two", TriggerKey.allCases.allSatisfy { app.prefs.startsWithOneTap($0) == ($0 == .fn) })
+        app.prefs.oneTapKeys = [.control]
+        check("Control always takes two", !app.prefs.startsWithOneTap(.control))
+        // What earlier versions have left behind.
+        for (key, once, keys, starts) in [("fn", true, [TriggerKey.fn], true), ("fn", false, [.fn], false), ("rightCommand", true, [.rightCommand], true),
+                                          ("control", nil, [.control], false), ("off", nil, [], false), (nil, nil, [.control], false)] as [(String?, Bool?, [TriggerKey], Bool)] {
+            let domain = "glyph.selftest.old", defaults = UserDefaults(suiteName: domain)!
+            defaults.removePersistentDomain(forName: domain)
+            if let key { defaults.set(try? JSONEncoder().encode(key), forKey: "trigger") }
+            if let once { defaults.set(try? JSONEncoder().encode(once), forKey: "tapsOnce") }
+            let prefs = Preferences(domain: domain)
+            check("keeps the shortcut of an earlier version: \(key ?? "none")", prefs.keys == keys && keys.allSatisfy { prefs.startsWithOneTap($0) == starts }, "\(prefs.keys)")
+            prefs.triggers = [.control, .fn]
+            check("and remembers new ones", Preferences(domain: domain).keys == [.control, .fn])
+            defaults.removePersistentDomain(forName: domain)
+        }
 
         for key in TriggerKey.allCases where key.canTapOnce {
             await scene(key, once: true, "one press starts, one finishes") {
@@ -109,6 +119,54 @@ extension SelfTest {
                 await tapTwice(key)
                 return [nothing, await started()]
             }
+        }
+
+        await scene(.control, .fn, once: true, "Control twice starts, Fn finishes") {
+            await tapTwice(.control)
+            let starts = await started()
+            await pause(0.6)
+            await tap(.fn)
+            return [starts, await wait(0.4) { phase != .recording }]
+        }
+        await scene(.control, .fn, once: true, "Fn starts, Control finishes") {
+            await tap(.fn)
+            let starts = await started()
+            await pause(0.6)
+            await tap(.control)
+            return [starts, await wait(0.4) { phase != .recording }]
+        }
+        await scene(.control, .fn, once: true, "Control still takes two") {
+            await tap(.control)
+            return [await !started()]
+        }
+        await scene(.control, .fn, once: true, "holding Fn still works") {
+            press(.fn, down: true)
+            let starts = await wait(0.6) { phase == .recording }
+            await pause(0.5)
+            press(.fn, down: false)
+            return [starts, await wait(0.4) { phase != .recording }]
+        }
+        await scene(.control, .fn, once: true, "both together do nothing") {
+            press(.control, down: true)
+            await pause(0.05)
+            press(.fn, down: true, with: .maskControl)
+            await pause(0.4)
+            press(.fn, down: false, with: .maskControl)
+            press(.control, down: false)
+            return [await !started()]
+        }
+        await scene(.option, .rightOption, once: true, "the right key starts once") {
+            await tap(.rightOption)
+            let starts = await started()
+            await pause(0.4)
+            return [starts, phase == .recording]
+        }
+        await scene(.option, .rightOption, once: true, "the left key takes two") {
+            await tap(.option)
+            let nothing = await !started()
+            await pause(0.4)
+            await tapTwice(.option)
+            return [nothing, await started()]
         }
 
         // The way it is in a password field.

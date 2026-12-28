@@ -162,13 +162,52 @@ struct Choice<Value: Hashable>: View {
     private var current: String { options.first { $0.value == selection }?.name ?? "–" }
 
     var body: some View {
+        Dropdown(title: title, current: current) {
+            Picker(title, selection: $selection) {
+                ForEach(options, id: \.value) { Text(verbatim: $0.name).tag($0.value) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+        }
+    }
+}
+
+/// The same for any number of them, also none.
+struct Choices<Value: Hashable>: View {
+    let title: LocalizedStringKey
+    @Binding var selection: Set<Value>
+    let options: [(value: Value, name: String)]
+    let summary: String
+
+    init(_ title: LocalizedStringKey, selection: Binding<Set<Value>>, options: [(value: Value, name: String)], summary: String) {
+        self.title = title
+        _selection = selection
+        self.options = options
+        self.summary = summary
+    }
+
+    var body: some View {
+        Dropdown(title: title, current: summary) {
+            ForEach(options, id: \.value) { Toggle($0.name, isOn: $selection[contains: $0.value]) }
+        }
+    }
+}
+
+extension Set {
+    /// For a control that switches one of them.
+    subscript(contains member: Element) -> Bool {
+        get { contains(member) }
+        set { if newValue { insert(member) } else { remove(member) } }
+    }
+}
+
+private struct Dropdown<Items: View>: View {
+    let title: LocalizedStringKey
+    let current: String
+    @ViewBuilder let items: Items
+
+    var body: some View {
         Line(title) {
-            Menu {
-                Picker(title, selection: $selection) {
-                    ForEach(options, id: \.value) { Text(verbatim: $0.name).tag($0.value) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            } label: {
+            Menu { items } label: {
                 HStack(spacing: 7) {
                     Text(verbatim: current)
                     Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .semibold)).opacity(0.55)

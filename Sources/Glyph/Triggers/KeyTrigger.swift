@@ -2,18 +2,15 @@ import AppKit
 import Carbon.HIToolbox
 import GlyphCore
 
-/// Watches the trigger modifier system-wide with an event tap.
+/// Watches the trigger modifiers system-wide with an event tap.
 ///
 /// Only modifier changes and the fact that some other key went down are looked at; key
 /// codes are compared against Escape and then dropped. Nothing typed is stored or logged.
 final class KeyTrigger: @unchecked Sendable {
     private let lock = NSLock()
-    private var detector = TapDetector()
-    private var key: TriggerKey = .control
+    private var watches: [Watch] = []
     private var recording = false
     private var isCancellable = false
-    private var keyIsDown = false
-    private var startsWithOneTap = false
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
     /// Marks the ⌘V that Glyph sends itself. It must not count as typing.
@@ -26,13 +23,13 @@ final class KeyTrigger: @unchecked Sendable {
 
     var isRunning: Bool { lock.withLock { tap != nil } }
     func setRecording(_ value: Bool, isCancellable: Bool) { lock.withLock { (recording, self.isCancellable) = (value, isCancellable) } }
-    func setKey(_ value: TriggerKey, startsWithOneTap: Bool) {
-        lock.withLock {
-            key = value
-            detector = TapDetector()
-            self.startsWithOneTap = startsWithOneTap
-            keyIsDown = false
+    func setKeys(_ keys: [TriggerKey], startsWithOneTap: (TriggerKey) -> Bool) {
+        let new = keys.map { key in
+            // With both in use, the right Option key is only the right one.
+            let codes = key == .option && keys.contains(.rightOption) ? key.keyCodes.subtracting(TriggerKey.rightOption.keyCodes) : key.keyCodes
+            return Watch(key: key, codes: codes, startsWithOneTap: startsWithOneTap(key))
         }
+        lock.withLock { watches = new }
     }
 
     /// Needs Accessibility permission. Returns false until it has been granted.
@@ -70,7 +67,8 @@ final class KeyTrigger: @unchecked Sendable {
 
     func stop() {
         let (port, loop) = lock.withLock {
-            defer { (tap, runLoop, keyIsDown) = (nil, nil, false) }
+            defer { (tap, runLoop) = (nil, nil) }
+            for i in watches.indices { watches[i].isDown = false }
             return (tap, runLoop)
         }
         if let port { CFMachPortInvalidate(port) }
@@ -87,20 +85,27 @@ final class KeyTrigger: @unchecked Sendable {
         // Volume, brightness and playback come this way, among other things.
         if type == Self.system, NSEvent(cgEvent: event)?.subtype.rawValue != 8 { return false }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
-        let (action, swallow, isWaiting) = lock.withLock {
-            let wasDown = keyIsDown
-            if type == .flagsChanged, !wasDown {
+        let (action, swallow, waiting) = lock.withLock {
+            let before = watches
+            if type == .flagsChanged {
                 // In a password field, or for as long as an app such as Terminal asks for it, macOS hides
                 // every key but the modifiers. Then ⌘V looks like a tap of ⌘. Fn is hardly part of anything.
-                detector.startsWithOneTap = startsWithOneTap && (key == .fn || !IsSecureEventInputEnabled())
+                for i in watches.indices where !watches[i].isDown {
+                    watches[i].detector.startsWithOneTap = watches[i].startsWithOneTap && (watches[i].key == .fn || !IsSecureEventInputEnabled())
+                }
             }
             let (action, swallow) = process(type, code: code, flags: event.flags, now: ProcessInfo.processInfo.systemUptime)
-            return (action, swallow, keyIsDown && !wasDown && detector.startsWithOneTap)
+            let pressed = zip(before, watches).first { !$0.isDown && $1.isDown && $1.detector.startsWithOneTap }
+            return (action, swallow, pressed?.1.key)
         }
         if let action { onAction(action) }
-        if isWaiting {
+        if let waiting {
             DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + TapDetector.holdStart) { [self] in
-                let action = lock.withLock { detector.handle(.held, at: ProcessInfo.processInfo.systemUptime, isRecording: recording) }
+                let action = lock.withLock {
+                    watches.firstIndex { $0.key == waiting }.flatMap {
+                        watches[$0].detector.handle(.held, at: ProcessInfo.processInfo.systemUptime, isRecording: recording)
+                    }
+                }
                 if let action { onAction(action) }
             }
         }
@@ -113,24 +118,40 @@ final class KeyTrigger: @unchecked Sendable {
         _ type: CGEventType, code: Int64, flags: CGEventFlags, now: TimeInterval
     ) -> (TapDetector.Action?, swallow: Bool) {
         if type == .keyDown, code == 53, isCancellable {
-            _ = detector.handle(.interference, at: now, isRecording: recording)
+            for i in watches.indices { _ = watches[i].detector.handle(.interference, at: now, isRecording: recording) }
             return (.cancel, true)
         }
+        // Every key gets to see every event, because a press of one is no plain tap of another.
+        var action: TapDetector.Action?
+        for i in watches.indices {
+            guard let input = watches[i].input(type, code: code, flags: flags) else { continue }
+            let own = watches[i].detector.handle(input, at: now, isRecording: recording)
+            action = action ?? own
+        }
+        return (action, false)
+    }
+}
+
+/// One of the keys, and how far a press of it has got.
+private struct Watch {
+    let key: TriggerKey
+    let codes: Set<Int64>
+    let startsWithOneTap: Bool
+    var detector = TapDetector()
+    var isDown = false
+
+    /// What an event means for this key.
+    mutating func input(_ type: CGEventType, code: Int64, flags: CGEventFlags) -> TapDetector.Input? {
         // No click means anything else with Fn, and somebody may hold it and then choose the text field.
-        if key == .fn, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) { return (nil, false) }
-        guard type == .flagsChanged, key.keyCodes.contains(code) else {
-            // Caps Lock and other modifiers, keys and clicks all mean "this is not a plain tap".
-            return (detector.handle(.interference, at: now, isRecording: recording), false)
-        }
+        if key == .fn, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) { return nil }
+        // Caps Lock and other modifiers, keys and clicks all mean "this is not a plain tap".
+        guard type == .flagsChanged, codes.contains(code) else { return .interference }
         let all: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift, .maskSecondaryFn]
-        let own = key.flag, isDown = flags.contains(own)
-        defer { keyIsDown = isDown }
-        if isDown, !keyIsDown {
-            let alone = flags.intersection(all) == own
-            return (detector.handle(alone ? .down : .interference, at: now, isRecording: recording), false)
-        }
-        if !isDown, keyIsDown { return (detector.handle(.up, at: now, isRecording: recording), false) }
-        return (nil, false)
+        let wasDown = isDown
+        isDown = flags.contains(key.flag)
+        if isDown == wasDown { return nil }
+        if !isDown { return .up }
+        return flags.intersection(all) == key.flag ? .down : .interference
     }
 }
 

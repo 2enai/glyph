@@ -82,6 +82,8 @@
 "按外接设备的按钮" = "Press the button on your device";
 "连按两下 %@" = "Press %@ twice";
 "按一下 %@" = "Press %@ once";
+"或按一下 %@" = "or %@ once";
+"按住 %@，松开完成" = "Hold %@, let go to finish";
 "按住不放，松开完成" = "Hold it, let go to finish";
 
 /* System Settings panes, in case macOS runs in another language than Glyph */
@@ -206,7 +208,9 @@
 "更新" = "Update";
 "去下载" = "Download";
 "检查更新" = "Check Now";
-"按几下开始" = "Press to start";
+"%@ 按几下开始" = "Start with %@";
+" 或 " = " or ";
+"、" = ", ";
 "一下，按住也行" = "Once, or hold";
 "两下" = "Twice";
 "跟随系统" = "Same as system";

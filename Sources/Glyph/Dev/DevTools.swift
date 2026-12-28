@@ -192,8 +192,8 @@ enum DevTools {
                 window.close()
             }
         }
-        prefs.trigger = .fn
-        app.triggerKeyChanged()
+        prefs.triggers = [.control, .fn]
+        app.triggersChanged()
         for page in [Page.start, .general] {
             app.page = page
             let window = SettingsView.window(app: app)
@@ -203,7 +203,7 @@ enum DevTools {
             capture(window.contentView!, "\(folder)/\(page.rawValue)-fn.png")
             window.close()
         }
-        prefs.trigger = .control
+        prefs.triggers = [.control]
         let release = Release(Data(#"{"tag_name": "v9.0", "assets": [{"name": "Glyph-9.0.zip", "size": 1, "browser_download_url": "https://example.com"}]}"#.utf8))
         for (name, offered, state) in [("offered", release, Updater.State.idle), ("loading", release, .downloading(0.43)), ("current", nil, .current),
                                        ("refused", release, .failed(Updater.Failure.signature.localizedDescription))] {

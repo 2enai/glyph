@@ -27,7 +27,7 @@ enum SelfTest {
         prefs.engine = .qwenSmall
         prefs.sounds = false
         // Only the section about shortcuts may react to them.
-        if section != "typing" { prefs.trigger = .off }
+        if section != "typing" { prefs.triggers = [] }
         let own = section == "settings"
         return AppState(prefs: prefs, store: ModelStore(root: own ? URL(fileURLWithPath: folder + "/models") : nil))
     }

@@ -133,8 +133,9 @@ extension SelfTest {
 
         for (key, code, flag) in [(TriggerKey.option, 58, CGEventFlags.maskAlternate), (.rightOption, 61, .maskAlternate),
                                   (.rightCommand, 54, .maskCommand)] as [(TriggerKey, CGKeyCode, CGEventFlags)] {
-            app.prefs.trigger = key
-            app.triggerKeyChanged()
+            app.prefs.triggers = [key]
+            app.prefs.oneTapKeys = []
+            app.triggersChanged()
             await doubleTap(control, .maskControl)
             let wrong = await started()
             await pause(0.3)
@@ -143,12 +144,12 @@ extension SelfTest {
             check("shortcut can be \(key.rawValue)", right && !wrong, "own key \(right), Control \(wrong)")
             await reset()
         }
-        app.prefs.trigger = .off
-        app.triggerKeyChanged()
+        app.prefs.triggers = []
+        app.triggersChanged()
         await doubleTap(control, .maskControl)
         check("shortcut can be off", await !started())
-        app.prefs.trigger = .control
-        app.triggerKeyChanged()
+        app.prefs.triggers = [.control]
+        app.triggersChanged()
         await pause(0.4)
 
         // Whole dictations, started and finished with the key.

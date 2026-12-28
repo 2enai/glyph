@@ -15,8 +15,9 @@ final class AppState {
     var page = Page.start
     private(set) var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
     private(set) var accessibility = AXIsProcessTrusted()
-    private(set) var dictationConflict = false
-    /// The shortcut is Fn, and a press of it does something else as well.
+    /// The key that Dictation of macOS reacts to as well.
+    private(set) var dictationConflict: TriggerKey?
+    /// Fn is in use, and a press of it does something else as well.
     private(set) var isFnShared = false
     private(set) var installed: Set<String> = []
     private(set) var downloads: [String: Double] = [:]
@@ -78,7 +79,7 @@ final class AppState {
 
     /// Everything the user still has to do before the shortcut works.
     var isReady: Bool {
-        microphone == .authorized && accessibility && engineReady && !dictationConflict
+        microphone == .authorized && accessibility && engineReady && dictationConflict == nil
     }
     var engineReady: Bool { usableEngine != nil }
     /// Not always the chosen one, see `EngineChoice.usable`.
@@ -92,7 +93,7 @@ final class AppState {
     // MARK: Triggers
 
     func startTriggers() {
-        triggerKeyChanged()
+        triggersChanged()
         if !keys.start() { waitForAccess() }
         dictation.preload()
         // Earlier versions took any key, even Command.
@@ -107,8 +108,8 @@ final class AppState {
         keys.setRecording(dictation.phase == .recording || dictation.isNextWaiting, isCancellable: dictation.isCancellable)
     }
 
-    func triggerKeyChanged() {
-        keys.setKey(prefs.trigger, startsWithOneTap: prefs.startsWithOneTap)
+    func triggersChanged() {
+        keys.setKeys(prefs.keys, startsWithOneTap: prefs.startsWithOneTap)
         refreshKeyConflicts()
     }
 
@@ -141,7 +142,7 @@ final class AppState {
     }
 
     private func refreshKeyConflicts() {
-        let conflict = SystemKeys.dictationUses(prefs.trigger), shared = prefs.trigger == .fn && SystemKeys.reactsToFn
+        let conflict = prefs.keys.first(where: SystemKeys.dictationUses), shared = prefs.triggers.contains(.fn) && SystemKeys.reactsToFn
         if conflict != dictationConflict { dictationConflict = conflict }
         if shared != isFnShared { isFnShared = shared }
     }

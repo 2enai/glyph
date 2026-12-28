@@ -57,7 +57,7 @@ scripts/selftest.sh typing settings   # some sections
 | `overlap` | the next dictation before the last one is done, Esc in between, and the clipboard |
 | `recorder` | dictating through a soundcore Work recorder, which is simulated. Looking for one uses Bluetooth but never connects |
 | `menu` | every line of the menu bar menu that does not open a window |
-| `keys` | Fn, right Command and right Option, with one press, two, and held. No other app sees the presses. What you type or click meanwhile makes it try again |
+| `keys` | Fn, right Command and right Option, with one press, two, and held, and two shortcuts at once. No other app sees the presses. What you type or click meanwhile makes it try again |
 | `update` | replacing a copy of Glyph with a newer one, and refusing what is changed, older or from somebody else. Needs a signing certificate |
 | `hardware` | every microphone, permissions, loading models. `GLYPH_MIC=<name>` tests only that one |
 | `speed` | nothing, it only measures, and runs only when you name it |

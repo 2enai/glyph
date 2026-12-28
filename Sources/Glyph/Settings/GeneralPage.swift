@@ -10,11 +10,11 @@ struct GeneralPage: View {
     var body: some View {
         Sheet(title: Page.general.title) {
             Block {
-                Choice("快捷键", selection: $prefs.trigger, options: TriggerKey.allCases.map { ($0, $0.title) })
-                    .onChange(of: prefs.trigger) { app.triggerKeyChanged() }
-                if prefs.trigger.canTapOnce {
-                    Choice("按几下开始", selection: $prefs.tapsOnce, options: [(true, L("一下，按住也行")), (false, L("两下"))])
-                        .onChange(of: prefs.tapsOnce) { app.triggerKeyChanged() }
+                Choices("快捷键", selection: $prefs.triggers, options: TriggerKey.allCases.map { ($0, $0.title) },
+                        summary: prefs.keys.isEmpty ? L("不用键盘触发") : prefs.keys.map(\.name).joined(separator: L("、")))
+                    .onChange(of: [prefs.triggers, prefs.oneTapKeys]) { app.triggersChanged() }
+                ForEach(prefs.keys.filter(\.canTapOnce), id: \.self) { key in
+                    Choice("\(key.name) 按几下开始", selection: $prefs.oneTapKeys[contains: key], options: [(true, L("一下，按住也行")), (false, L("两下"))])
                 }
                 if app.isFnShared {
                     Line("macOS 也在用 Fn 键", "按一下还会切换输入法或弹出表情。到系统设置里关掉：\(SystemPane.fnKey)") {
