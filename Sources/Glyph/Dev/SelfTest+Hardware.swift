@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import GlyphCore
 import IOKit.hid
 import MLX
@@ -29,7 +30,7 @@ extension SelfTest {
                 let peak = heard.map(abs).max() ?? 0
                 check("\(name): records", brought > 10_000, "\(brought) samples")
                 if heard.isEmpty { note("     brings nothing but zeros, is it switched on?") }
-                if let names = recorder.standIn { note("     \(names.own) stood in for \(names.silent)") }
+                if let names = recorder.standIn { note("     \(names.other) stood in for \(names.silent)") }
                 note(String(format: "     %.2fs, peak %.4f, off after %.0f ms", Double(heard.count) / 16_000, peak, took))
             } catch { check("\(name): records", false, error.localizedDescription) }
         }
@@ -93,11 +94,12 @@ extension SelfTest {
                     Double(Memory.peakMemory - before) / 1e9, Double(before) / 1e9, Double(Memory.activeMemory) / 1e9))
     }
 
-    /// The chosen microphone looks connected and brings nothing. What the Mac's own hears comes from the
+    /// The chosen microphone looks connected and brings nothing. What the next one hears comes from the
     /// file, everything else is real.
     private static func silentMicrophone() async {
-        guard let own = AudioDevices.own,
-              let other = AudioDevices.inputs().first(where: { AudioDevices.input(preferring: $0.id) != own && !$0.name.contains("iPhone") })
+        let all = AudioDevices.inputs()
+        guard let own = all.first(where: { AudioDevices.input(preferring: $0.id).map(AudioDevices.kind) == .builtIn }),
+              let other = all.first(where: { AudioDevices.input(preferring: $0.id).map(AudioDevices.kind) == .wired })
         else { return note("     only one microphone here, so a silent one is not tested") }
         let dictation = app.dictation, audio = dictation.simulatedAudio!, phaseChange = app.onPhaseChange
         let room = [Float](repeating: 0.0001, count: 8_000), silence = [Float](repeating: 0.0001, count: 16_000 * 20)
@@ -112,15 +114,16 @@ extension SelfTest {
         dictation.simulatedAudio = nil
         app.prefs.microphoneUID = other.id
 
-        let told = DictationController.Phase.notice(L("\(other.name) 没有声音，这次用了 \(AudioDevices.name(of: own))"))
+        func told(_ silent: String, _ used: String) -> DictationController.Phase { .notice(L("\(silent) 没有声音，这次用了 \(used)")) }
         /// Talks at once and finishes when everything was said. Returns when the live text began.
-        func dictate(_ voice: [Float], isMuted: Bool = true, deafStarts: Int = 0) async -> TimeInterval {
+        func dictate(_ voice: [Float], isMuted: Bool = true, deafStarts: Int = 0, mutedSpares: Int = 0) async -> TimeInterval {
             delivered = []
-            dictation.recorder.pretend(isMuted: isMuted, deafStarts: deafStarts, ownVoice: voice)
+            dictation.recorder.pretend(isMuted: isMuted, deafStarts: deafStarts, mutedSpares: mutedSpares, otherVoice: voice)
             let asked = Date()
             var began = 0.0
             dictation.start()
-            await wait(Double(voice.count) / 16_000 + 1) {
+            // The next one begins with the file when it is opened, and that may be after the first had its time.
+            await wait(Double(voice.count) / 16_000 + 1 + Double(mutedSpares) * 2.5) {
                 if began == 0, !dictation.liveText.isEmpty { began = Date().timeIntervalSince(asked) }
                 return false
             }
@@ -130,7 +133,7 @@ extension SelfTest {
         }
         var began = await dictate(room + audio)
         check("a silent microphone: the Mac's own takes over", delivered == [expected], "\(delivered) \(phase)")
-        check("and Glyph says so", phase == told, "\(phase)")
+        check("and Glyph says so", phase == told(other.name, own.name), "\(phase)")
         note(String(format: "     text after %.2fs", began))
         await wait(4) { phase == .idle }
         began = await dictate(room + audio)
@@ -142,7 +145,25 @@ extension SelfTest {
         _ = await dictate(Array(silence.prefix(48_000)))
         check("nobody talks, nothing is typed", delivered.isEmpty && phase == .failed(L("没听到说话")), "\(delivered) \(phase)")
 
-        dictation.recorder.pretend(isMuted: false, ownVoice: nil)
+        await wait(4) { phase == .idle }
+        // Whichever is silent, another one takes over.
+        app.prefs.microphoneUID = own.id
+        _ = await dictate(room + audio)
+        check("the Mac's own is silent: \(other.name) takes over", delivered == [expected] && phase == told(own.name, other.name), "\(delivered) \(phase)")
+        await wait(4) { phase == .idle }
+        // What a meeting app installs really brings nothing, so there are three.
+        if let virtual = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+            .first(where: { UInt32(bitPattern: $0.transportType) == kAudioDeviceTransportTypeVirtual }) {
+            app.prefs.microphoneUID = virtual.uniqueID
+            _ = await dictate(room + audio, isMuted: false, mutedSpares: 1)
+            check("two are silent: the third takes over", delivered == [expected] && phase != .idle, "\(delivered) \(phase)")
+            note("     \(phase)")
+            await wait(4) { phase == .idle }
+            _ = await dictate(room + audio, isMuted: false)
+            check("and is asked first the next time", delivered == [expected] && phase == .idle, "\(delivered) \(phase)")
+        } else { note("     no third microphone here, so two silent ones are not tested") }
+
+        dictation.recorder.pretend(isMuted: false, otherVoice: nil)
         app.prefs.microphoneUID = nil
         dictation.simulatedAudio = audio
         dictation.deliverOverride = nil

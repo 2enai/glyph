@@ -548,7 +548,7 @@ final class DictationController {
         guard let names = recorder.standIn else { mentioned = nil; return }
         guard names.silent != mentioned, !isNextWaiting else { return }
         mentioned = names.silent
-        tell(L("\(names.silent) 没有声音，这次用了 \(names.own)"))
+        tell(L("\(names.silent) 没有声音，这次用了 \(names.other)"))
     }
 
     private func fail(_ message: String) {

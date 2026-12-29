@@ -75,7 +75,7 @@ One recording can last up to ten minutes.
 
 **The menu bar menu.** Change the microphone, the engine and the writing style there, without opening the settings.
 
-**A silent microphone.** If the one you chose is plugged in but brings no sound, because its transmitter is off for example, Glyph goes on with the one built into your Mac and tells you.
+**A silent microphone.** If the one you chose is plugged in but brings no sound, because its transmitter is off for example, Glyph goes on with another one that is connected and tells you. When it is not plugged in at all, Glyph uses the one your Mac uses.
 
 **Vocabulary.** Add names and technical terms that often go wrong: **Vocabulary** in the menu bar menu, then **Add a Word…**. A few dozen are enough.
 

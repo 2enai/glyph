@@ -23,16 +23,18 @@ final class AudioRecorder: @unchecked Sendable {
     /// one that counts and the one that listens along. 0 is none.
     private var chosen = 0, spare = 0, opened = 0
     private var microphone: Microphone?
-    private var ownMicrophone: Microphone?
+    /// Any other one. Listens along while the one that counts is silent.
+    private var other: (microphone: Microphone, spare: Spare)?
     private var deviceUID: String?
     /// The device that should be the one that counts.
     private var target: AudioDeviceID?
-    /// The Mac's own microphone has taken over for the rest of the recording.
-    private var isStandingIn = false
-    private var hasNoOwn = false
+    /// Has taken over for the rest of the recording.
+    private var standingIn: AudioDeviceID?
+    /// Did not open or heard nothing either, so it is the turn of the next.
+    private var tried: Set<AudioDeviceID> = []
     /// Brought nothing the last time.
-    private var asleep: AudioDeviceID?
-    private var replaced: (silent: String, own: String)?
+    private var asleep: Set<AudioDeviceID> = []
+    private var replaced: (silent: String, other: String)?
     private var feed: Task<Void, Never>?
     private var session = 0
     /// Whether the sound comes from the wireless recorder.
@@ -55,8 +57,8 @@ final class AudioRecorder: @unchecked Sendable {
     var brought: Int { lock.withLock { ears.brought } }
     /// Whether to say "talk now", so long after it was asked for.
     func isListening(after seconds: TimeInterval) -> Bool { lock.withLock { ears.isListening(after: seconds) } }
-    /// The names of the microphone that brought nothing in this recording and of the Mac's own, used instead.
-    var standIn: (silent: String, own: String)? { lock.withLock { replaced } }
+    /// The names of the microphone that brought nothing in this recording and of the one used instead.
+    var standIn: (silent: String, other: String)? { lock.withLock { replaced } }
 
     /// Starting the hardware takes 100-300 ms, so it happens off the main thread. Sessions are
     /// numbered: a start or stop that arrives late must not touch the recording that came after it.
@@ -65,7 +67,7 @@ final class AudioRecorder: @unchecked Sendable {
             queue.async {
                 guard self.begin(session) else { return c.resume(throwing: CancellationError()) }
                 self.deviceUID = deviceUID
-                c.resume(with: Result { try self.openMicrophone(orOwn: true) })
+                c.resume(with: Result { try self.openMicrophone(orOther: true) })
             }
         }
     }
@@ -121,40 +123,44 @@ final class AudioRecorder: @unchecked Sendable {
         session = new
         silentStarts = 0
         stopFeeding()
-        isStandingIn = false
+        (standingIn, tried) = (nil, [])
         lock.withLock { (ears, replaced) = (Ears(), nil) }
         return true
     }
 
     func discard() { lock.withLock { ears.samples = [] } }
 
-    private var wanted: AudioDeviceID? { (isStandingIn ? AudioDevices.own : nil) ?? AudioDevices.input(preferring: deviceUID) }
+    private var wanted: AudioDeviceID? {
+        if let standingIn, AudioDevices.format(of: standingIn) != nil { return standingIn }
+        return AudioDevices.input(preferring: deviceUID)
+    }
 
-    /// With `orOwn` the Mac's own microphone takes over when this one does not open.
-    private func openMicrophone(orOwn: Bool = false) throws {
+    /// With `orOther` another microphone takes over when this one does not open.
+    private func openMicrophone(orOther: Bool = false) throws {
         closeMicrophone()
         isReopening = false
-        hasNoOwn = false
+        tried = []
         target = wanted
         do {
             if failures > 0 { failures -= 1; throw Failure.noInput }
             guard let target else { throw Failure.noInput }
-            let isExpected = asleep == target && !AudioDevices.isWireless(target)
+            let isExpected = asleep.contains(target) && AudioDevices.kind(of: target) != .wireless
             lock.withLock { ears.open(expectingSilence: isExpected) }
             let microphone = try open(target, as: \.chosen)
             self.microphone = microphone
-            if asleep == target { openOwn() }
+            if asleep.contains(target) { openOther() }
             watch(microphone, brought: 0, since: Date())
         } catch {
-            guard orOwn, takeOver() else { throw error }
+            guard orOther, takeOver() else { throw error }
         }
     }
 
     private func open(_ device: AudioDeviceID, as role: ReferenceWritableKeyPath<AudioRecorder, Int>) throws -> Microphone {
         let number = lock.withLock { opened += 1; self[keyPath: role] = opened; return opened }
-        let isOwn = role == \.spare, isDeaf = !isOwn && deafStarts > 0, isMuted = !isOwn && self.isMuted
+        let isSpare = role == \.spare, isDeaf = !isSpare && deafStarts > 0, isMuted = isSpare ? mutedSpares > 0 : self.isMuted
         if isDeaf { deafStarts -= 1 }
-        let voice = isOwn ? ownVoice : nil
+        if isSpare, isMuted { mutedSpares -= 1 }
+        let voice = isSpare && !isMuted ? otherVoice : nil
         nonisolated(unsafe) var position = 0
         return try Microphone(device) { [weak self] chunk in
             guard let self, !isDeaf else { return }
@@ -174,23 +180,26 @@ final class AudioRecorder: @unchecked Sendable {
     private func watch(_ microphone: Microphone, brought before: Int, since: Date) {
         queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self, self.microphone === microphone else { return }
+            // Opening another one takes a while, in which this one may begin.
+            let now = Date()
             let (brought, isSilent, needsStandIn) = lock.withLock { (self.ears.brought, self.ears.isSilent, self.ears.needsStandIn()) }
             if !isSilent {
-                closeOwn()
-                if asleep == microphone.device { asleep = nil }
-            } else if needsStandIn, takeOver() { return } else { openOwn() }
+                closeOther()
+                tried = []
+                asleep.remove(microphone.device)
+            } else if needsStandIn, takeOver() { return } else { openOther() }
             if brought > before { silentStarts = 0 }
             // A wireless one may take its time. It is allowed more with every try.
-            let isDead = brought == before && silentStarts < 3 && Date().timeIntervalSince(since) > 1 + Double(silentStarts)
+            let isDead = brought == before && silentStarts < 3 && now.timeIntervalSince(since) > 1 + Double(silentStarts)
             if isDead { silentStarts += 1 }
             if isDead || wanted != microphone.device || AudioDevices.format(of: microphone.device)?.mSampleRate != microphone.sampleRate { return reopen() }
-            watch(microphone, brought: brought, since: brought > before ? Date() : since)
+            watch(microphone, brought: brought, since: brought > before ? now : since)
         }
     }
 
-    /// The next microphone may need a moment. Gives it five seconds, and the Mac's own a chance after one.
+    /// The next microphone may need a moment. Gives it five seconds, and any other a chance after one.
     private func reopen(attempt: Int = 0) {
-        if (try? openMicrophone(orOwn: attempt >= 4)) != nil { return }
+        if (try? openMicrophone(orOther: attempt >= 4)) != nil { return }
         guard attempt < 16 else { onLost?(session); return }
         isReopening = true
         queue.asyncAfter(deadline: .now() + 0.3) {
@@ -198,37 +207,62 @@ final class AudioRecorder: @unchecked Sendable {
         }
     }
 
-    /// The Mac's own microphone listens along. Nothing of it is used unless it has to take over.
+    /// Another microphone listens along. Nothing of it is used unless it has to take over. When it hears
+    /// nothing either, the next one gets its turn.
     @discardableResult
-    private func openOwn() -> Bool {
-        if ownMicrophone != nil { return true }
-        guard !hasNoOwn, failures == 0, let own = AudioDevices.own, own != target else { return false }
-        ownMicrophone = try? open(own, as: \.spare)
-        hasNoOwn = ownMicrophone == nil
-        return !hasNoOwn
+    private func openOther(atOnce: Bool = false) -> Bool {
+        func next() -> Spare? {
+            let used = tried.union([target, other?.spare.id].compactMap { $0 })
+            return Spare.next(of: AudioDevices.spares, except: used, asleep: asleep)
+        }
+        let (silence, silenceAside, hasHeard, before) = lock.withLock { (ears.silence(), ears.silenceAside(), !ears.aside.isEmpty, spare) }
+        if let other, silenceAside <= other.spare.allowance {
+            if hasHeard { asleep.remove(other.spare.id) }
+            return true
+        }
+        guard failures == 0 else { return false }
+        let isExpected = target.map(asleep.contains) ?? true
+        while let candidate = next(), atOnce || silence >= candidate.patience(isExpected: isExpected) {
+            if let microphone = try? open(candidate.id, as: \.spare) {
+                if let other {
+                    tried.insert(other.spare.id)
+                    asleep.insert(other.spare.id)
+                    other.microphone.close()
+                }
+                other = (microphone, candidate)
+                lock.withLock { ears.openAside() }
+                return true
+            }
+            tried.insert(candidate.id)
+            lock.withLock { spare = before }
+        }
+        return other != nil
     }
 
     private func takeOver() -> Bool {
-        guard openOwn(), let own = ownMicrophone else { return false }
+        guard openOther(atOnce: true), let next = other?.microphone else { return false }
         noteStandIn()
         closeMicrophone()
         lock.withLock {
             ears.standIn()
             (chosen, spare) = (spare, 0)
         }
-        (microphone, ownMicrophone) = (own, nil)
-        target = own.device
-        isStandingIn = true
+        (microphone, other) = (next, nil)
+        target = next.device
+        standingIn = next.device
         silentStarts = 0
-        watch(own, brought: 0, since: Date())
+        watch(next, brought: 0, since: Date())
         return true
     }
 
     private func noteStandIn() {
-        guard let target, let own = ownMicrophone?.device else { return }
-        asleep = target
-        let names = (AudioDevices.name(of: target), AudioDevices.name(of: own))
-        lock.withLock { replaced = names }
+        guard let target, let device = other?.microphone.device else { return }
+        asleep.insert(target)
+        let names = (AudioDevices.name(of: target), AudioDevices.name(of: device))
+        lock.withLock {
+            let silent = replaced?.silent ?? names.0
+            replaced = silent == names.1 ? nil : (silent, names.1)  // the first one came back
+        }
     }
 
     private func closeMicrophone() {
@@ -237,10 +271,10 @@ final class AudioRecorder: @unchecked Sendable {
         microphone = nil
     }
 
-    private func closeOwn() {
+    private func closeOther() {
         lock.withLock { spare = 0 }
-        ownMicrophone?.close()
-        ownMicrophone = nil
+        other?.microphone.close()
+        other = nil
     }
 
     private func stopFeeding() {
@@ -249,7 +283,7 @@ final class AudioRecorder: @unchecked Sendable {
         feed?.cancel()
         feed = nil
         closeMicrophone()
-        closeOwn()
+        closeOther()
     }
 
     // MARK: Developer hooks
@@ -258,10 +292,10 @@ final class AudioRecorder: @unchecked Sendable {
     private var failures = 0
     /// How often it runs without bringing any sound.
     private var deafStarts = 0
-    /// The chosen microphone brings zeros, and the Mac's own hears this.
-    private var isMuted = false, ownVoice: [Float]?
-    func pretend(isMuted: Bool, deafStarts: Int = 0, ownVoice: [Float]?) {
-        queue.sync { (self.isMuted, self.deafStarts, self.ownVoice) = (isMuted, deafStarts, ownVoice) }
+    /// The chosen microphone brings zeros, so do the first of the others, and the next one hears this.
+    private var isMuted = false, mutedSpares = 0, otherVoice: [Float]?
+    func pretend(isMuted: Bool, deafStarts: Int = 0, mutedSpares: Int = 0, otherVoice: [Float]?) {
+        queue.sync { (self.isMuted, self.deafStarts, self.mutedSpares, self.otherVoice) = (isMuted, deafStarts, mutedSpares, otherVoice) }
     }
     /// As if the headset was unplugged and the next microphone was not ready.
     func loseMicrophone(failures: Int = 0, deafStarts: Int = 0) {
@@ -347,28 +381,33 @@ enum AudioDevices {
     /// The ones that are really there. Meeting apps bring devices that hear nothing, and an iPhone
     /// nearby is listed without being connected. Who wants those chooses them in the system.
     static func inputs(keeping chosen: String? = nil) -> [Device] {
-        // macOS calls an iPhone wired without a cable, too.
-        let elsewhere = [kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate,
-                         kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless]
-        return AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
             .filter { $0.uniqueID == chosen || !elsewhere.contains(UInt32(bitPattern: $0.transportType)) }
             .map { Device(id: $0.uniqueID, name: $0.localizedName) }
     }
 
-    /// The microphone built into this Mac.
-    static var own: AudioDeviceID? {
+    // macOS calls an iPhone wired without a cable, too.
+    private static let elsewhere = [kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate,
+                                    kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless]
+
+    /// All that can stand in for one that brings nothing.
+    static var spares: [Spare] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         let system = AudioObjectID(kAudioObjectSystemObject)
         var size = UInt32(0)
-        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return nil }
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return [] }
         var all = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &all) == noErr else { return nil }
-        return all.first { transport(of: $0) == kAudioDeviceTransportTypeBuiltIn && (format(of: $0)?.mSampleRate ?? 0) > 0 }
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &all) == noErr else { return [] }
+        return all.filter { (format(of: $0)?.mSampleRate ?? 0) > 0 && !elsewhere.contains(transport(of: $0)) }.map { Spare(id: $0, kind: kind(of: $0)) }
     }
 
-    static func isWireless(_ device: AudioDeviceID) -> Bool {
-        [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport(of: device))
+    static func kind(of device: AudioDeviceID) -> Spare.Kind {
+        switch transport(of: device) {
+        case kAudioDeviceTransportTypeBuiltIn: .builtIn
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: .wireless
+        default: .wired
+        }
     }
 
     private static func transport(of device: AudioDeviceID) -> UInt32 { get(device, kAudioDevicePropertyTransportType, UInt32(0)) ?? 0 }
