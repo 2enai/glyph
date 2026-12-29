@@ -101,6 +101,26 @@ final class AppState {
         device.bind(prefs.device)
         bean.record = prefs.bean
         deviceNeedsPermission = prefs.device != nil && device.needsPermission
+        // Somebody turned Accessibility off or on for an app. The switch moves a moment before it counts.
+        Self.whenever("com.apple.accessibility.api") { [weak self] in
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                self?.refreshPermissions()
+            }
+        }
+        Self.whenever("com.apple.screenIsLocked") { [weak self] in self?.screenLocked() }
+    }
+
+    /// Whoever locks the Mac and leaves is not dictating any more. Like after Esc, the menu still has
+    /// the words for a while. The recorder is a microphone to walk around with.
+    func screenLocked() {
+        if !isBeanDictation, dictation.phase == .recording { dictation.cancel() }
+    }
+
+    private static func whenever(_ name: String, _ react: @escaping @MainActor () -> Void) {
+        DistributedNotificationCenter.default().addObserver(forName: .init(name), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated(react)
+        }
     }
 
     /// While the next dictation waits for the last one, letting go or a tap takes it back.
@@ -226,6 +246,8 @@ final class AppState {
         downloads[spec.id] = Double(leftovers[spec.id] ?? 0) / Double(spec.totalSize)
         downloadErrors[spec.id] = nil
         tasks[spec.id] = Task {
+            let awake = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Downloading a model")
+            defer { ProcessInfo.processInfo.endActivity(awake) }
             do {
                 try await store.install(spec, from: prefs.downloadSource) { fraction in
                     Task { @MainActor in if self.downloads[spec.id] != nil { self.downloads[spec.id] = fraction } }
@@ -234,6 +256,7 @@ final class AppState {
             } catch let error as URLError where error.code == .cancelled {
             } catch {
                 downloadErrors[spec.id] = error.localizedDescription
+                if !NSApp.isActive { dictation.tell(error.localizedDescription) }
             }
             downloads[spec.id] = nil
             tasks[spec.id] = nil

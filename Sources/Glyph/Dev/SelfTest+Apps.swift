@@ -69,7 +69,7 @@ extension SelfTest {
         defer { target.forceTerminate() }
         await pause(settle)
         requireFront()
-        let focus = await TextInserter.currentDelivery()
+        let focus = await TextInserter.currentDelivery().0
         app.dictation.start()
         await wait(6) { app.dictation.recorder.count >= app.dictation.simulatedAudio!.count }
         requireFront()

@@ -31,6 +31,8 @@ actor SpeechService {
     private var draft: [Int] = []
     /// What the model said during this dictation. Nothing is tidied twice.
     private var answers: [String: String] = [:]
+    /// What the last words were spoken in, if the recognizer says.
+    private var language: String?
     private var apple: (id: String, engine: AppleTranscriber)?
     private var generation = 0
     private var loading: Task<Void, Error>?
@@ -105,6 +107,7 @@ actor SpeechService {
         try await loadRecognizer(engine, appleLocale: appleLocale)
         guard Loudness.containsSpeech(samples) else { return "" }
         if engine == .apple {
+            language = nil
             return try await apple?.engine.transcribe(samples: samples, vocabulary: vocabulary) ?? ""
         }
         guard let model = asr?.model else { return "" }
@@ -112,13 +115,19 @@ actor SpeechService {
         let heard = model.transcribe(samples: samples, context: context, draft: draft, onPartial: onPartial, shouldStop: shouldStop)
         let text = heard.text
         draft = heard.tokens
+        if !text.isEmpty { language = heard.language }
         // On near-silence the model can recite its own prompt. That is never what was said.
         let echoed = vocabulary.count >= 3 && text.hasPrefix(vocabulary.prefix(3).joined(separator: ", "))
         return echoed ? "" : text
     }
 
+    /// Without the hesitation. Um is a word of its own in German and in Portuguese.
+    func tidy(_ text: String) async -> String {
+        ["German", "Portuguese"].contains(language) ? text : TextNormalizer.stripFillers(await polish(text))
+    }
+
     /// Tidies each sentence that needs it. A sentence the model changed too much stays as spoken.
-    func polish(_ text: String) async -> String {
+    private func polish(_ text: String) async -> String {
         guard PolishGate.passages(text).contains(where: \.needsPolish) else { return text }
         try? await loadPolisher()
         guard let polisher else { return text }
@@ -130,8 +139,11 @@ actor SpeechService {
             return answer
         }
     }
-    /// Nothing of a dictation stays behind.
-    func forget() { (draft, answers) = ([], [:]) }
+    /// Nothing of a dictation stays behind, and what the passes needed goes back to the system.
+    func forget() {
+        (draft, answers) = ([], [:])
+        Memory.clearCache()
+    }
 
     /// Frees the models, unless something was recognized since `mark`.
     func unload(ifIdleSince mark: Int) {

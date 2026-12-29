@@ -97,10 +97,7 @@ private struct HistoryEntry: View {
             Spacer(minLength: 0)
             if !isCorrecting {
                 Button("改正") { (draft, isOpening, isCorrecting, isEditing) = (item.text, true, true, true) }
-                Button("复制") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(item.text, forType: .string)
-                }
+                Button("复制") { NSPasteboard.general.keep(item.text) }
                 .padding(.leading, -8)
             } else {
                 Button("改好了", action: finish)

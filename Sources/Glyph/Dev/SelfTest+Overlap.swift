@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import GlyphCore
 
 /// The next dictation before the last one is done, Esc in between, and the clipboard meanwhile.
@@ -98,6 +99,25 @@ extension SelfTest {
         delegate.application(NSApp, open: [link])
         check("one that is allowed can", phase == .recording, "\(phase)")
         dictation.cancel()
+
+        // Somebody locks the Mac and leaves.
+        dictation.start()
+        await wait(3) { !dictation.liveText.isEmpty }
+        app.screenLocked()
+        check("locking the Mac ends it", phase == .idle && dictation.unfinished != nil, "\(phase)")
+        dictation.recover()
+        app.screenLocked()
+        check("but not what is on its way already", phase == .recognizing, "\(phase)")
+        await wait(8) { !phase.isBusy }
+
+        // The key with the V on it.
+        func paste(_ layout: String) -> CGKeyCode? {
+            let wanted = [kTISPropertyInputSourceID as String: "com.apple.keylayout.\(layout)"] as CFDictionary
+            return (TISCreateInputSourceList(wanted, true)?.takeRetainedValue() as? [TISInputSource])?.first.map { TextInserter.pasteKey($0) }
+        }
+        for (layout, key) in [("US", 9), ("Dvorak", 47), ("DVORAK-QWERTYCMD", 9), ("French", 9), ("Russian", 9)] as [(String, CGKeyCode)] {
+            check("pastes with \(layout)", paste(layout) == key, "\(paste(layout) ?? 999)")
+        }
 
         // A clipboard of its own, so that nobody's is touched.
         let board = NSPasteboard(name: .init("com.2en.glyph.selftest"))

@@ -22,10 +22,10 @@ final class TestTarget: NSObject {
         super.init()
         NSApp.setActivationPolicy(.regular)
         window.title = "Glyph 自测中，约一分钟，请先别动键盘和鼠标"
-        middle.stringValue = "前后"
+        middle.stringValue = "a后"
         readonly.isEditable = false
         readonly.string = "只读"
-        web.loadHTMLString("<input id=web><div id=rich contenteditable style='border:1px solid;height:30px'></div>", baseURL: nil)
+        web.loadHTMLString("<input id=web value=Hi><div id=rich contenteditable style='border:1px solid;height:30px'>Hi</div>", baseURL: nil)
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
@@ -72,7 +72,10 @@ final class TestTarget: NSObject {
             case "button": window.makeFirstResponder(button)
             case "web", "rich":
                 window.makeFirstResponder(web)
-                _ = try? await web.evaluateJavaScript("document.getElementById('\(wanted)').focus(); 1")
+                // The cursor goes behind what is there.
+                _ = try? await web.evaluateJavaScript("""
+                    (e => { e.focus(); if (e.value) e.setSelectionRange(9, 9); else { getSelection().selectAllChildren(e); getSelection().collapseToEnd() } })(document.getElementById('\(wanted)')); 1
+                    """)
             default: window.makeFirstResponder(nil)
             }
             focused = wanted

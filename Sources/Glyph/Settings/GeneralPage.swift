@@ -21,7 +21,8 @@ struct GeneralPage: View {
                         Button("打开键盘设置") { open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension") }
                     }
                 }
-                Choice("麦克风", selection: $prefs.microphoneUID,
+                // One that is not connected is not in use either, but stays chosen for when it is back.
+                Choice("麦克风", selection: Binding { microphones.first { $0.id == prefs.microphoneUID }?.id } set: { prefs.microphoneUID = $0 },
                        options: [(nil, L("跟随系统"))] + microphones.map { ($0.id, $0.name) })
             }
             Block {

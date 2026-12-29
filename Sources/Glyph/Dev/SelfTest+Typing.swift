@@ -170,7 +170,12 @@ extension SelfTest {
                 check("\(name): window is gone at once", shown == .idle && !bubble, "\(shown)")
                 await wait(1) { (seen[name] as? String ?? "") != before }
                 let now = seen[name] as? String ?? ""
-                let expected = name == "middle" ? "前\(text)后" : before + text
+                // Behind Latin letters a space comes first.
+                let expected = switch name {
+                case "middle": "a \(text)后"
+                case "web", "rich": "Hi " + text
+                default: before + text
+                }
                 check("\(name): text typed in", !text.isEmpty && now == expected, "\(now) instead of \(expected)")
                 await pause(0.9)
                 note("     clipboard afterwards: \(board.string(forType: .string) ?? "-")")

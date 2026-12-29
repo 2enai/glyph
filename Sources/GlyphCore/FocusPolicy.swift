@@ -40,7 +40,7 @@ public enum FocusPolicy {
         "AXIncrementor", "AXColorWell", "AXStaticText", "AXDockItem", "AXScrollBar", "AXSplitter",
     ]
     /// Terminals draw their own text view and often report it as a plain group or nothing.
-    static let alwaysTextApps: Set<String> = [
+    public static let alwaysTextApps: Set<String> = [
         "com.mitchellh.ghostty", "com.googlecode.iterm2", "com.apple.Terminal", "org.alacritty",
         "io.alacritty", "dev.warp.Warp-Stable", "co.zeit.hyper", "net.kovidgoyal.kitty",
         "com.github.wez.wezterm", "dev.zed.Zed",

@@ -73,7 +73,8 @@ public struct Segmenter: Sendable {
             i = later.index(after: i)
         }
         // "the cat" is not the beginning of "the category".
-        if i > later.startIndex, i < later.endIndex, later[i].isASCII, isWord(later[i]), later[later.index(before: i)].isASCII { return nil }
+        if i > later.startIndex, i < later.endIndex, isWord(later[i]), TextNormalizer.isSpaced(later[i]),
+           TextNormalizer.isSpaced(later[later.index(before: i)]) { return nil }
         let marks = later[i...].prefix { "，。！？、；：,.!?;:%％”’」）) ".contains($0) }
         let after = String(later[marks.endIndex...])
         // 3 is not the beginning of 3.5 either.
@@ -85,18 +86,17 @@ public struct Segmenter: Sendable {
     /// A part that starts in the middle of a sentence is recognized as if it were the beginning of
     /// one: "Should go to the client". `after` has the first word the way it was written in context.
     public static func continuing(_ text: String, like after: String) -> String {
-        func first(_ s: String) -> Substring { s.prefix { $0.isASCII && ($0.isLetter || $0 == "'") } }
+        func first(_ s: String) -> Substring { s.prefix { $0.isLetter && TextNormalizer.isSpaced($0) || $0 == "'" } }
         let word = first(after)
         guard !word.isEmpty, first(text).lowercased() == word.lowercased() else { return text }
         return String(word) + text.dropFirst(word.count)
     }
 
-    /// Joins separately recognized parts: a space only between Latin words.
+    /// Joins separately recognized parts, with a space where the script has one.
     public static func join(_ parts: [String]) -> String {
         parts.filter { !$0.isEmpty }.reduce("") { out, part in
             guard let last = out.last, let first = part.first else { return out + part }
-            let latin = last.isASCII && first.isASCII
-            return out + (latin ? " " : "") + part
+            return out + (TextNormalizer.isSpaced(last) && TextNormalizer.isSpaced(first) ? " " : "") + part
         }
     }
 }

@@ -103,8 +103,7 @@ extension AppDelegate {
     /// The text of ten minutes would cover the screen, so what the pointer brings up is cut as well.
     private func copyLine(_ item: HistoryItem, _ icon: NSImage?, width: CGFloat = MenuText.width) -> MenuLine {
         let line = MenuLine("copy", MenuText.fit(item.text, width), icon) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(item.text, forType: .string)
+            NSPasteboard.general.keep(item.text)
         }
         line.explain(L("复制"))
         if line.title.hasSuffix("…") { line.toolTip = item.text.count > 400 ? item.text.prefix(400) + "…" : item.text }

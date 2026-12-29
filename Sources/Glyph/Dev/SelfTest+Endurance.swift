@@ -35,9 +35,11 @@ extension SelfTest {
         await dictation.service.warmUpPolisher()
 
         _ = await whole()
+        await pause(0.3)  // what the passes needed is on its way back
         let start = memory()
         var waits: [Double] = []
         for _ in 0..<8 { waits.append(await whole()) }
+        await pause(0.3)
         check("the recording is gone afterwards", dictation.recorder.count == 0)
         check("ten in a row, same text", delivered.count == 10 && Set(delivered).count == 1, "\(delivered)")
         note(String(format: "     after stopping %.2f-%.2fs, memory %.2f to %.2f GB", waits.min()!, waits.max()!, start, memory()))

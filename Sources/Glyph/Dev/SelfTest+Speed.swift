@@ -42,7 +42,7 @@ extension SelfTest {
                         Double(audio.count) / 16_000, seconds, best.total * 1000, median.total * 1000, median.polish * 1000, median.passes, text))
         }
         let voice = (try? FileManager.default.contentsOfDirectory(atPath: folder))?.filter { $0.hasSuffix(".wav") }.sorted() ?? []
-        for seconds in [0, 0.4] { await report("clip", clip, pressAfter: seconds, times: 3) }
+        for seconds in [0, 0.3, 0.4] { await report("clip", clip, pressAfter: seconds, times: 3) }
         await report("next to a fan", clip, pressAfter: 0.6, fan: 0.2, times: 3)
         for name in voice {
             guard let audio = try? DevTools.readAudio("\(folder)/\(name)") else { continue }

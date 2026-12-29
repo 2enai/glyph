@@ -58,6 +58,21 @@ public enum TextNormalizer {
     }
     private static func isLatinOrDigit(_ c: Character) -> Bool { c.isASCII && (c.isLetter || c.isNumber) }
 
+    /// Whether the script puts spaces between words. Chinese, Japanese, Thai, Lao, Burmese and Khmer
+    /// do not, and neither do the marks that go with them.
+    static func isSpaced(_ c: Character) -> Bool {
+        guard let v = c.unicodeScalars.first?.value else { return false }
+        return ![0x0E00...0x0EFF, 0x1000...0x109F, 0x1780...0x17FF, 0x2E80...0x312F, 0x3190...0xA4CF, 0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFF9F, 0x20000...0x3FFFF]
+            .contains { $0.contains(v) }
+    }
+
+    /// Whether a space has to come first when `text` goes right behind `previous` in a text field.
+    public static func needsSpace(before text: String, after previous: Character, spacing: Bool) -> Bool {
+        guard let first = text.first, first.isLetter || first.isNumber else { return false }
+        if spacing, needsSpace(previous, first) { return true }
+        return isSpaced(first) && isSpaced(previous) && (previous.isLetter || previous.isNumber || ".,!?;:%)”’…".contains(previous))
+    }
+
     // MARK: Spoken numbers
 
     private static let han = "零〇一二两三四五六七八九十百千"
@@ -141,7 +156,7 @@ public enum PolishGate {
         #"那个[，,、 ]?那个|就是[，,、 ]?就是|然后[，,、 ]?然后"#, #"就是说|怎么说呢"#, #"(?:就是|那个).{1,20}(?:就是|那个)"#,
         // The same word or phrase twice in a row, optionally with a comma between.
         #"(?<phrase>[\u4e00-\u9fff]{2,6})[，,、 ]?\k<phrase>"#, #"(?<char>[我你他这那在是就要把])\k<char>"#,
-        #"(?i)\b(?<word>\w+(?: \w+)?)[, ]+\k<word>\b"#,
+        #"(?i)\b(?<word>\w+(?: \w+){0,2})[, ]+\k<word>\b"#,
         #"[零一二两三四五六七八九十]+点(?:[零一二三四五六七八九十]+|半)"#,
     ].joined(separator: "|"))
 
@@ -250,8 +265,8 @@ public enum PolishGate {
     }
 
     public static func needsPolish(_ text: String) -> Bool {
-        // Long dictation nearly always has something to tidy, or lacks punctuation.
-        if text.count > 60 { return true }
+        // A sentence this long nearly always has something to tidy, or lacks punctuation.
+        if TextNormalizer.wordCount(text) > 60 { return true }
         return cues.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
     }
 }

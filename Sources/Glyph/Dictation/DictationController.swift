@@ -55,6 +55,8 @@ final class DictationController {
     @ObservationIgnored var fetchBeginning: () async -> [Float] = { [] }
     /// The newest live text and the samples it covers.
     @ObservationIgnored private var preview: (text: String, from: Int, to: Int)?
+    /// How far the pass hears that is running now.
+    @ObservationIgnored private var hearing = 0
     /// Between two looks at the recording.
     @ObservationIgnored private var nap: Task<Void?, Never>?
 
@@ -86,6 +88,8 @@ final class DictationController {
     /// How long the models stay after they were last used.
     @ObservationIgnored var idleLimit: TimeInterval = 5 * 60
     @ObservationIgnored private var preloads = 0
+    /// Nobody touches the keyboard while talking, and the screen would go dark and lock.
+    @ObservationIgnored private var awake: NSObjectProtocol?
 
     /// Stops by itself after this long.
     @ObservationIgnored var maxDuration: TimeInterval = 600
@@ -141,6 +145,7 @@ final class DictationController {
         preview = nil
         opening = ""
         finishedSamples = 0
+        hearing = 0
         // Without this, stopping before the microphone is up would type the last dictation again.
         recorder.discard()
         startedAt = Date()
@@ -210,7 +215,7 @@ final class DictationController {
         guard phase == .recording else { return }
         let current = session
         set(.recognizing)
-        stopFlag.raise()
+        if !isHearingTheEnd { stopFlag.raise() }
         nap?.cancel()
         Task {
             if !Loudness.hasGoneQuiet(recorder.samples(from: finishedSamples)) {
@@ -226,6 +231,13 @@ final class DictationController {
             guard current == session else { return }
             await conclude(current)
         }
+    }
+
+    /// The last word is in the pass that is running, so what comes out of it is the answer. Starting
+    /// over would only take longer.
+    private var isHearingTheEnd: Bool {
+        let audio = recorder.samples(from: finishedSamples), heard = min(hearing - finishedSamples, audio.count)
+        return heard > 0 && Loudness.hasGoneQuiet(audio) && Loudness.isQuiet(audio[heard...], comparedTo: audio[..<heard])
     }
 
     /// Whoever talks as soon as the button is down is half a word ahead of the wireless recorder.
@@ -362,7 +374,7 @@ final class DictationController {
     }
 
     private func tidy(_ text: String) async -> String {
-        prefs.polish ? TextNormalizer.stripFillers(await service.polish(text)) : text
+        prefs.polish ? await service.tidy(text) : text
     }
 
     /// While the user talks: load models, settle long parts, refresh the live text.
@@ -450,6 +462,8 @@ final class DictationController {
                     if text.count > liveText.count { liveText = text }
                 }
             }
+            hearing = finishedSamples + pending.count
+            defer { hearing = 0 }
             guard let heard = try? await recognize(pending, onPartial: grow, stop: stopFlag),
                   !stopFlag.isRaised, current == session else { return }
             let text = Segmenter.continuing(heard, like: opening)
@@ -516,7 +530,7 @@ final class DictationController {
         if let receiver {
             receiver(text)
             outcome = .inserted
-        } else if let deliverOverride { outcome = deliverOverride(text) } else { outcome = await TextInserter.deliver(text) }
+        } else if let deliverOverride { outcome = deliverOverride(text) } else { outcome = await TextInserter.deliver(text, spacing: prefs.spacing) }
         guard current == session else { return }
         if outcome == .copied {
             set(.copied)
@@ -542,6 +556,12 @@ final class DictationController {
     private func set(_ new: Phase) {
         let hasEnded = phase.isBusy && !new.isBusy
         phase = new
+        if new == .recording, awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: "Dictation")
+        } else if new != .recording, let activity = awake {
+            ProcessInfo.processInfo.endActivity(activity)
+            awake = nil
+        }
         onPhaseChange?(new)
         if hasEnded {
             Task { await service.forget() }

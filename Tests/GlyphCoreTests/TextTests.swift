@@ -296,10 +296,28 @@ import Testing
             #expect(PolishGate.tidy(text) { _, body in body.replacingOccurrences(of: "，不对", with: "。不对").replacingOccurrences(of: ", Sorry", with: ". Sorry") } == text)
         }
     }
-    @Test(arguments: ["嗯这个可以", "周五上线，啊不对，下周一上线", "是不是是不是已经好了", "can you can you check", "我我觉得可以", "一点五 GB", "用 Redis，啊不，用 Postgres", "两张票，不是，三张票"])
+    @Test(arguments: ["嗯这个可以", "周五上线，啊不对，下周一上线", "是不是是不是已经好了", "can you can you check", "我我觉得可以", "一点五 GB", "用 Redis，啊不，用 Postgres", "两张票，不是，三张票", "I think we I think we should ship it"])
     func messySpeechGoesThrough(text: String) { #expect(PolishGate.passages(text)[0].needsPolish) }
-    @Test(arguments: ["账户余额还有五千块", "合同金额写错了吗", "是啊，不错", "好啊，不过我明天没空", "哦，不用了，谢谢", "你重新说一遍"])
+    @Test(arguments: ["账户余额还有五千块", "合同金额写错了吗", "是啊，不错", "好啊，不过我明天没空", "哦，不用了，谢谢", "你重新说一遍",
+                      "She said the contract is fine but the second page still needs a signature from the landlord.",
+                      "I think that we should ship it and that we should test it."])
     func everydaySentencesDoNotWait(text: String) { #expect(!PolishGate.passages(text)[0].needsPolish) }
+}
+
+@Suite struct ContinuingTests {
+    /// What stands before the cursor, and what is said next.
+    @Test(arguments: [
+        ("on Monday.", "Can you bring it?", true), ("Hello", "Tom", true), ("Wait,", "what?", true), ("план.", "Потом", true), ("100%", "sure", true),
+        ("我在用", "Claude", true), ("version 2", "已经好了", true),
+        ("Hello ", "Tom", false), ("line\n", "Next", false), ("(", "see above", false), ("path/", "file", false), ("@", "tom", false), ("“", "Hi", false),
+        ("你好。", "Hello", false), ("你好", "再见", false), ("Hello", ", Tom", false), ("はい", "そう", false), ("🙂", "ok", false),
+    ]) func space(before: String, text: String, expected: Bool) {
+        #expect(TextNormalizer.needsSpace(before: text, after: before.last!, spacing: true) == expected)
+    }
+    @Test func chineseAndEnglishStayCloseWhenAsked() {
+        #expect(!TextNormalizer.needsSpace(before: "Claude", after: "用", spacing: false))
+        #expect(TextNormalizer.needsSpace(before: "Claude", after: "a", spacing: false))
+    }
 }
 
 @Suite struct SegmenterTests {
@@ -331,6 +349,12 @@ import Testing
     @Test func joining() {
         #expect(Segmenter.join(["Hello there.", "How are you?"]) == "Hello there. How are you?")
         #expect(Segmenter.join(["你好。", "再见。", ""]) == "你好。再见。")
+        #expect(Segmenter.join(["План готов.", "Потом домой."]) == "План готов. Потом домой.")
+        #expect(Segmenter.join(["회의를 했습니다.", "그리고 내일"]) == "회의를 했습니다. 그리고 내일")
+        #expect(Segmenter.join(["Il faut", "être là"]) == "Il faut être là")
+        #expect(Segmenter.join(["行きます。", "はい"]) == "行きます。はい")
+        #expect(Segmenter.join(["สวัสดี", "ครับ"]) == "สวัสดีครับ")
+        #expect(Segmenter.join(["用 Swift", "写的。"]) == "用 Swift写的。")
     }
     @Test func quietTailIsRecognized() {
         let speech = noise(3, 0.1)[...]
@@ -361,6 +385,8 @@ import Testing
         // The words before the pause turned out to be others.
         #expect(seam("我们用克劳德。", "我们用 Claude Code 写。") == nil)
         #expect(seam("the cat", "the category is wrong") == nil)
+        #expect(seam("кот", "котёнок спит") == nil)
+        #expect(seam("3", "3度です") == .init(before: "3", after: "度です", isSentenceEnd: false))
         #expect(seam("一共 3。", "一共 3.5 GB。") == nil)
         #expect(seam("一共三点。", "一共三点") == .init(before: "一共三点", after: "", isSentenceEnd: false))
     }
@@ -370,6 +396,7 @@ import Testing
         #expect(Segmenter.continuing("Then we go.", like: "should go") == "Then we go.")
         #expect(Segmenter.continuing("可以先给客户看。", like: "可以") == "可以先给客户看。")
         #expect(Segmenter.continuing("Shoulder", like: "should") == "Shoulder")
+        #expect(Segmenter.continuing("Потом домой.", like: "потом домой") == "потом домой.")
     }
     @Test func noticesItNextToAFanAsWell() {
         /// Two seconds of words with short lulls between them.

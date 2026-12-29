@@ -24,22 +24,25 @@ enum TextInserter {
         return editor
     }
 
-    static func deliver(_ text: String) async -> Outcome {
+    /// With `spacing`, Chinese and English are kept apart.
+    static func deliver(_ text: String, spacing: Bool) async -> Outcome {
         if let editor = ownEditor {
-            editor.insertText(text, replacementRange: editor.selectedRange())
+            let range = editor.selectedRange(), all = editor.string as NSString
+            let previous = range.location > 0 ? all.substring(with: all.rangeOfComposedCharacterSequence(at: range.location - 1)).first : nil
+            editor.insertText(continuing(previous, with: text, spacing: spacing), replacementRange: range)
             return .inserted
         }
         let trusted = AXIsProcessTrusted()
-        let delivery: Delivery = trusted && !IsSecureEventInputEnabled() ? await currentDelivery() : .copyOnly
+        let (delivery, previous) = trusted && !IsSecureEventInputEnabled() ? await currentDelivery() : (.copyOnly, nil)
 
         let board = NSPasteboard.general
         guard delivery != .copyOnly else {
-            board.emptyForThisMac()
-            board.setString(text, forType: .string)
+            board.keep(text)
             return .copied
         }
 
         if delivery == .insertAndKeepCopy { return await pasteAndWatch(text, on: board) }
+        let text = continuing(previous, with: text, spacing: spacing)
 
         // Without standing permission, reading the old clipboard would pop up a system alert
         // in the middle of a dictation. Then it is simply replaced.
@@ -53,6 +56,12 @@ enum TextInserter {
         lend(text, on: board)
         pressPaste()
         return .inserted
+    }
+
+    /// The second sentence goes behind the first, and nobody says the space between them.
+    private static func continuing(_ previous: Character?, with text: String, spacing: Bool) -> String {
+        guard let previous, TextNormalizer.needsSpace(before: text, after: previous, spacing: spacing) else { return text }
+        return " " + text
     }
 
     /// The text is there, and what was there before is still to come back.
@@ -97,10 +106,7 @@ enum TextInserter {
             if promise.wasTaken { return .inserted }
         }
         // A promise is gone when Glyph quits. Leave the text itself.
-        if board.changeCount == ours {
-            board.emptyForThisMac()
-            board.setString(text, forType: .string)
-        }
+        if board.changeCount == ours { board.keep(text) }
         return .copied
     }
 
@@ -124,7 +130,8 @@ enum TextInserter {
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
 
-    static func currentDelivery() async -> Delivery {
+    /// What to do with the text, and the character it goes behind if the app says.
+    static func currentDelivery() async -> (Delivery, previous: Character?) {
         let app = NSWorkspace.shared.frontmostApplication
         var focus = focusedElement(pid: app?.processIdentifier)
         if focus.element == nil, !focus.isBusy, let pid = app?.processIdentifier {
@@ -133,8 +140,22 @@ enum TextInserter {
             try? await Task.sleep(for: .milliseconds(120))
             focus = focusedElement(pid: pid)
         }
-        return FocusPolicy.decide(
+        let delivery = FocusPolicy.decide(
             focus: focus.element.map(describe), bundleID: app?.bundleIdentifier, hasFocusedWindow: focus.hasWindow)
+        // In a terminal the cursor of the text view is not where the text goes.
+        let isKnown = delivery == .insert && !FocusPolicy.alwaysTextApps.contains(app?.bundleIdentifier ?? "")
+        return (delivery, isKnown ? focus.element.flatMap(characterBeforeCursor) : nil)
+    }
+
+    private static func characterBeforeCursor(in element: AXUIElement) -> Character? {
+        var range = CFRange(), found: CFTypeRef?
+        guard let selection = attribute(element, kAXSelectedTextRangeAttribute), CFGetTypeID(selection) == AXValueGetTypeID(),
+              AXValueGetValue(selection as! AXValue, .cfRange, &range), range.location > 0 else { return nil }
+        range = CFRange(location: range.location - 1, length: 1)
+        guard let one = AXValueCreate(.cfRange, &range),
+              AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString, one, &found) == .success
+        else { return nil }
+        return (found as? String)?.last
     }
 
     private static func focusedElement(pid: pid_t?) -> (element: AXUIElement?, hasWindow: Bool, isBusy: Bool) {
@@ -168,10 +189,27 @@ enum TextInserter {
         return AXUIElementIsAttributeSettable(element, name as CFString, &settable) == .success && settable.boolValue
     }
 
+    /// Apps go by the letter on the key, and on a Dvorak keyboard V is somewhere else.
+    static func pasteKey(_ layout: TISInputSource? = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()) -> CGKeyCode {
+        let usual = UInt16(kVK_ANSI_V)
+        guard let raw = layout.flatMap({ TISGetInputSourceProperty($0, kTISPropertyUnicodeKeyLayoutData) }) else { return usual }
+        let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        return data.withUnsafeBytes { bytes in
+            guard let keys = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return usual }
+            func letter(_ key: UInt16) -> String {
+                var dead: UInt32 = 0, length = 0, letters = [UniChar](repeating: 0, count: 4)
+                UCKeyTranslate(keys, key, UInt16(kUCKeyActionDown), UInt32(cmdKey >> 8) & 0xFF, UInt32(LMGetKbdType()),
+                               OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, 4, &length, &letters)
+                return String(utf16CodeUnits: letters, count: length).lowercased()
+            }
+            return ([usual] + (0..<128)).first { letter($0) == "v" } ?? usual
+        }
+    }
+
     private static func pressPaste() {
-        let source = CGEventSource(stateID: .combinedSessionState)
+        let source = CGEventSource(stateID: .combinedSessionState), key = pasteKey()
         for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: down)
+            let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
             event?.flags = .maskCommand
             event?.setIntegerValueField(.eventSourceUserData, value: KeyTrigger.own)
             event?.post(tap: .cgSessionEventTap)
@@ -187,9 +225,15 @@ enum TextInserter {
     }
 }
 
-private extension NSPasteboard {
+extension NSPasteboard {
     /// What is put on it next is not offered to the phone or to another Mac nearby.
     func emptyForThisMac() { prepareForNewContents(with: .currentHostOnly) }
+
+    /// When somebody asks for a copy.
+    func keep(_ text: String) {
+        emptyForThisMac()
+        setString(text, forType: .string)
+    }
 }
 
 private final class TextPromise: NSObject, NSPasteboardItemDataProvider {
