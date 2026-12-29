@@ -4,22 +4,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# A stable identity keeps the permissions granted to Glyph valid across rebuilds.
+# macOS ties the permissions given to Glyph to who signed it, so every build here is signed the same way.
 identity() { security find-identity -v -p codesigning | awk -v kind="$1" 'index($0, kind) {print $2; exit}'; }
-if [[ "${1:-}" == "--release" ]]; then
-    # The certificate for downloads has a keychain of its own, so that signing never stops for a password.
-    # codesign searches the keychains its home folder lists, and SIGNING stands in for that folder.
-    SIGNING=$HOME/.glyph-signing
-    KEYCHAIN=$SIGNING/Library/Keychains/glyph-signing.keychain-db
-    # Better to stop now than after the build.
-    [[ -f $KEYCHAIN ]] || { echo "A release needs $KEYCHAIN" >&2; exit 1; }
+# The certificate for downloads has a keychain of its own, so that signing never stops for a password.
+# codesign searches the keychains its home folder lists, and SIGNING stands in for that folder.
+SIGNING=$HOME/.glyph-signing
+KEYCHAIN=$SIGNING/Library/Keychains/glyph-signing.keychain-db
+if [[ -f $KEYCHAIN ]]; then
     security unlock-keychain -p "$(security find-generic-password -a glyph -s glyph-signing -w)" "$KEYCHAIN"
     IDENTITY=$(HOME=$SIGNING identity "Developer ID Application")
-    [[ -n $IDENTITY ]] || { echo "A release needs a Developer ID Application certificate in $KEYCHAIN" >&2; exit 1; }
+else
+    SIGNING=$HOME
+    IDENTITY=$(identity "Apple Development")
+fi
+if [[ "${1:-}" == "--release" ]]; then
+    # Better to stop now than after the build.
+    [[ -f $KEYCHAIN && -n $IDENTITY ]] || { echo "A release needs a Developer ID Application certificate in $KEYCHAIN" >&2; exit 1; }
     NOTARY=(--keychain-profile glyph --keychain "$KEYCHAIN")
     xcrun notarytool history "${NOTARY[@]}" >/dev/null || { echo "First run: xcrun notarytool store-credentials glyph --keychain $KEYCHAIN" >&2; exit 1; }
-else
-    IDENTITY=$(identity "Apple Development")
 fi
 
 # mlx-swift 0.33.0 contains MLX core 0.32.4. `swift build` cannot compile Metal shaders,
@@ -76,7 +78,7 @@ rm -rf dist/Glyph.iconset
 # With a timestamp from Apple, a download stays valid after the certificate has expired.
 TIMESTAMP=--timestamp=none
 if [[ "${1:-}" == "--release" ]]; then TIMESTAMP=--timestamp; fi
-HOME=${SIGNING:-$HOME} codesign --force --options runtime "$TIMESTAMP" --entitlements Resources/Glyph.entitlements \
+HOME=$SIGNING codesign --force --options runtime "$TIMESTAMP" --entitlements Resources/Glyph.entitlements \
     --sign "${IDENTITY:--}" "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP"
@@ -99,9 +101,10 @@ if [[ "${1:-}" == "--install" ]]; then
         echo "$TARGET is a different app, not replacing it" >&2
         exit 1
     fi
-    pkill -x -f "$TARGET/Contents/MacOS/Glyph" && sleep 1 || true
+    RUNNING=$(pkill -x -f "$TARGET/Contents/MacOS/Glyph" && sleep 1 && echo yes || true)
     rm -rf "$TARGET"
     # Moved, not copied: with two copies around, glyph:// links could open the wrong one.
     mv "$APP" "$TARGET"
+    if [[ -n $RUNNING ]]; then open "$TARGET"; fi
     echo "Installed $TARGET"
 fi
