@@ -23,9 +23,11 @@ Needs a Mac with Apple silicon and macOS 26. The interface is in English and Chi
 ### Download
 
 1. Get the zip from [Releases](https://github.com/2enai/glyph/releases/latest), unpack it, and move Glyph into Applications before you open it.
-2. Open it. macOS refuses, because this app is not notarized: Apple has not checked it. If you trust it anyway, go to System Settings > Privacy & Security and click **Open Anyway**. If not, build it yourself.
+2. Open it. It is signed by Marumaru, LLC and checked by Apple, so macOS only asks once whether you want to open something from the internet.
 
-After an update, macOS wants the permissions again. If the switch for Glyph is already on, remove Glyph from the list and add it again.
+New versions show up in the menu. One click installs them, and your permissions stay.
+
+Coming from 1.4 or older? Replace the app by hand this once. macOS then wants the permissions again: if the switch for Glyph is already on, remove Glyph from the list and add it again.
 
 ### Build it yourself
 

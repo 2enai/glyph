@@ -9,12 +9,14 @@ Two things guide what goes in. Nothing the user says leaves the Mac. And the int
 ```bash
 scripts/build.sh            # dist/Glyph.app
 scripts/build.sh --install  # and move it to /Applications
-scripts/build.sh --release  # and pack it into a zip for others, with a temporary signature
+scripts/build.sh --release  # and have Apple check it, and pack it into a zip for others
 ```
 
 Xcode 26 is enough, the Metal Toolchain is not needed: the script downloads the compiled MLX shaders from PyPI and checks them. When you update mlx-swift, update `METAL_URL` and `METAL_SHA` in the script as well.
 
 Permissions are tied to the signature. With an Apple Development certificate in the keychain they survive a rebuild.
+
+A release needs a Developer ID certificate and a login for Apple's notary service. Both live in a keychain of their own, `~/.glyph-signing/Library/Keychains/glyph-signing.keychain-db`, and its password is in the login keychain as `glyph-signing`. That way a release never stops to ask for a password.
 
 ## Layout
 

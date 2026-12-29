@@ -1,8 +1,26 @@
 #!/bin/bash
 # Builds dist/Glyph.app. Pass --install to also move it to /Applications, or --release to also
-# pack it into dist/Glyph-<version>.zip for others to download.
+# have Apple check it and pack it into dist/Glyph-<version>.zip for others to download.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# A stable identity keeps the permissions granted to Glyph valid across rebuilds.
+identity() { security find-identity -v -p codesigning | awk -v kind="$1" 'index($0, kind) {print $2; exit}'; }
+if [[ "${1:-}" == "--release" ]]; then
+    # The certificate for downloads has a keychain of its own, so that signing never stops for a password.
+    # codesign searches the keychains its home folder lists, and SIGNING stands in for that folder.
+    SIGNING=$HOME/.glyph-signing
+    KEYCHAIN=$SIGNING/Library/Keychains/glyph-signing.keychain-db
+    # Better to stop now than after the build.
+    [[ -f $KEYCHAIN ]] || { echo "A release needs $KEYCHAIN" >&2; exit 1; }
+    security unlock-keychain -p "$(security find-generic-password -a glyph -s glyph-signing -w)" "$KEYCHAIN"
+    IDENTITY=$(HOME=$SIGNING identity "Developer ID Application")
+    [[ -n $IDENTITY ]] || { echo "A release needs a Developer ID Application certificate in $KEYCHAIN" >&2; exit 1; }
+    NOTARY=(--keychain-profile glyph --keychain "$KEYCHAIN")
+    xcrun notarytool history "${NOTARY[@]}" >/dev/null || { echo "First run: xcrun notarytool store-credentials glyph --keychain $KEYCHAIN" >&2; exit 1; }
+else
+    IDENTITY=$(identity "Apple Development")
+fi
 
 # mlx-swift 0.33.0 contains MLX core 0.32.4. `swift build` cannot compile Metal shaders,
 # so the library comes prebuilt from the matching official MLX wheel on PyPI.
@@ -55,11 +73,10 @@ cp "$CACHE/mlx/lib/mlx.metallib" "$METAL_DIR/default.metallib"
 iconutil -c icns dist/Glyph.iconset -o "$APP/Contents/Resources/Glyph.icns"
 rm -rf dist/Glyph.iconset
 
-# A stable identity keeps the permissions granted to Glyph valid across rebuilds.
-IDENTITY=$(security find-identity -v -p codesigning | awk '/Apple Development|Developer ID Application/ {print $2; exit}')
-# A download must not depend on the certificate of one developer, which can expire or be revoked.
-if [[ "${1:-}" == "--release" ]]; then IDENTITY=-; fi
-codesign --force --options runtime --timestamp=none --entitlements Resources/Glyph.entitlements \
+# With a timestamp from Apple, a download stays valid after the certificate has expired.
+TIMESTAMP=--timestamp=none
+if [[ "${1:-}" == "--release" ]]; then TIMESTAMP=--timestamp; fi
+HOME=${SIGNING:-$HOME} codesign --force --options runtime "$TIMESTAMP" --entitlements Resources/Glyph.entitlements \
     --sign "${IDENTITY:--}" "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP"
@@ -67,6 +84,11 @@ echo "Built $APP"
 if [[ "${1:-}" == "--release" ]]; then
     ZIP="dist/Glyph-$(defaults read "$PWD/$APP/Contents/Info" CFBundleShortVersionString).zip"
     rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+    xcrun notarytool submit "$ZIP" "${NOTARY[@]}" --wait
+    # Fails when Apple refused. With the answer inside the app, the first start works without a connection, too.
+    xcrun stapler staple "$APP"
+    spctl --assess --type execute "$APP"
     ditto -c -k --keepParent "$APP" "$ZIP"
     shasum -a 256 "$ZIP"
 fi
