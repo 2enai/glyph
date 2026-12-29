@@ -78,7 +78,7 @@ extension SelfTest {
         dictation.cancel()
         check("one without a word does not replace it", dictation.unfinished?.samples.count ?? 0 >= audio.count)
         let full = dictation.simulatedAudio
-        dictation.simulatedAudio = Array(audio.prefix(16_000 * 8 / 10))
+        dictation.simulatedAudio = Array(audio.prefix(16_000 * 7 / 10))
         dictation.start()
         await wait(3) { !dictation.liveText.isEmpty }
         dictation.cancel()

@@ -169,7 +169,8 @@ extension SelfTest {
             if inserts {
                 check("\(name): window is gone at once", shown == .idle && !bubble, "\(shown)")
                 await wait(1) { (seen[name] as? String ?? "") != before }
-                let now = seen[name] as? String ?? ""
+                // WebKit keeps a space at the edge of a pasted text as one that does not break.
+                let now = (seen[name] as? String ?? "").replacingOccurrences(of: "\u{A0}", with: " ")
                 // Behind Latin letters a space comes first.
                 let expected = switch name {
                 case "middle": "a \(text)后"
@@ -177,6 +178,7 @@ extension SelfTest {
                 default: before + text
                 }
                 check("\(name): text typed in", !text.isEmpty && now == expected, "\(now) instead of \(expected)")
+                check("\(name): no key stays down", heldKeys.isEmpty, "\(heldKeys.rawValue)")
                 await pause(0.9)
                 note("     clipboard afterwards: \(board.string(forType: .string) ?? "-")")
             } else {

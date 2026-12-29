@@ -179,7 +179,13 @@ extension SelfTest {
         let top = NSScreen.screens[0].frame.maxY
         let icon = delegate.item.button?.window?.frame ?? .zero
         note("     menu bar icon at \(Int(icon.midX)),\(Int(top - icon.midY))")
+        // Its lines can be read while it is closed.
+        var isOpen = false
+        let watcher = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { _ in isOpen = true }
+        defer { NotificationCenter.default.removeObserver(watcher) }
         await pointerClick(CGPoint(x: icon.midX, y: top - icon.midY))
+        await wait(2) { isOpen }
+        check("menu: opens with a click", isOpen, "screens \(NSScreen.screens.map(\.frame)), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")")
         await pause(0.5)
         let me = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
         for title in titles {

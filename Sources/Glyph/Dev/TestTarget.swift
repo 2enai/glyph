@@ -2,6 +2,7 @@ import AppKit
 import WebKit
 
 /// A plain window with every kind of thing that can have focus: `Glyph --target <folder>`.
+/// With `--page` nothing but the page in that folder, behind everything else.
 @MainActor
 final class TestTarget: NSObject {
     static var shared: TestTarget?
@@ -20,6 +21,10 @@ final class TestTarget: NSObject {
     private init(folder: String) {
         self.folder = folder
         super.init()
+        guard !CommandLine.arguments.contains("--page") else {
+            showPage()
+            return
+        }
         NSApp.setActivationPolicy(.regular)
         window.title = "Glyph 自测中，约一分钟，请先别动键盘和鼠标"
         middle.stringValue = "a后"
@@ -52,6 +57,22 @@ final class TestTarget: NSObject {
             while true {
                 await step()
                 try? await Task.sleep(for: .milliseconds(30))
+            }
+        }
+    }
+
+    private func showPage() {
+        NSApp.setActivationPolicy(.accessory)
+        window.contentView = web
+        window.center()
+        window.orderBack(nil)
+        let place = URL(fileURLWithPath: folder)
+        web.loadFileURL(place.appendingPathComponent("page.html"), allowingReadAccessTo: place)
+        Task {
+            while true {
+                if let next = try? String(contentsOfFile: folder + "/next.js", encoding: .utf8) { _ = try? await web.evaluateJavaScript(next + "; 1") }
+                window.title = web.title ?? ""
+                try? await Task.sleep(for: .milliseconds(50))
             }
         }
     }

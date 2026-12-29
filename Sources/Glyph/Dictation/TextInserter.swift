@@ -9,6 +9,8 @@ enum TextInserter {
     enum Outcome: Equatable { case inserted, copied }
     /// What was on the clipboard before the last text, until it is back.
     private static var borrowed: (items: [NSPasteboardItem], change: Int)?
+    /// How the last text ended, and where that was.
+    private static var last: (end: Character, app: pid_t, window: AXUIElement?, at: TimeInterval)?
     /// No app may hold up Glyph for longer than this. Set here, it is the limit for all of them.
     private static let system: AXUIElement = {
         let all = AXUIElementCreateSystemWide()
@@ -34,26 +36,35 @@ enum TextInserter {
         }
         let trusted = AXIsProcessTrusted()
         let (delivery, previous) = trusted && !IsSecureEventInputEnabled() ? await currentDelivery() : (.copyOnly, nil)
+        let spaced = continuing(previous, with: text, spacing: spacing)
 
         let board = NSPasteboard.general
         guard delivery != .copyOnly else {
+            last = nil
             board.keep(text)
             return .copied
         }
 
-        if delivery == .insertAndKeepCopy { return await pasteAndWatch(text, on: board) }
-        let text = continuing(previous, with: text, spacing: spacing)
+        if delivery == .insertAndKeepCopy {
+            guard await pasteAndWatch(spaced, on: board) else {
+                last = nil
+                return .copied
+            }
+            remember(text)
+            return .inserted
+        }
+        defer { remember(text) }
 
         // Without standing permission, reading the old clipboard would pop up a system alert
         // in the middle of a dictation. Then it is simply replaced.
         guard board.accessBehavior == .alwaysAllow else {
             board.emptyForThisMac()
-            board.setString(text, forType: .string)
+            board.setString(spaced, forType: .string)
             board.setData(Data(), forType: transient)
             pressPaste()
             return .inserted
         }
-        lend(text, on: board)
+        lend(spaced, on: board)
         pressPaste()
         return .inserted
     }
@@ -62,6 +73,26 @@ enum TextInserter {
     private static func continuing(_ previous: Character?, with text: String, spacing: Bool) -> String {
         guard let previous, TextNormalizer.needsSpace(before: text, after: previous, spacing: spacing) else { return text }
         return " " + text
+    }
+
+    private static func remember(_ text: String) {
+        guard let end = text.last, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return last = nil }
+        last = (end, pid, window(of: pid), ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Browsers and terminals do not say where the cursor is. As long as nobody touches a key or the
+    /// mouse, it is still behind the last text.
+    private static func endOfLast(in pid: pid_t?) -> Character? {
+        guard let last, last.app == pid, last.window == window(of: last.app) else { return nil }
+        let since = ProcessInfo.processInfo.systemUptime - last.at
+        let isUntouched = [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].allSatisfy {
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) > since
+        }
+        return isUntouched ? last.end : nil
+    }
+
+    private static func window(of pid: pid_t) -> AXUIElement? {
+        attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute).map { $0 as! AXUIElement }
     }
 
     /// The text is there, and what was there before is still to come back.
@@ -95,7 +126,7 @@ enum TextInserter {
 
     /// For apps that do not say whether there is a text field. The text is only promised to the
     /// clipboard, so we notice when the app takes it. If nobody does, there was nowhere to type.
-    private static func pasteAndWatch(_ text: String, on board: NSPasteboard) async -> Outcome {
+    private static func pasteAndWatch(_ text: String, on board: NSPasteboard) async -> Bool {
         let promise = TextPromise(text)
         board.emptyForThisMac()
         board.writeObjects([promise.item(marked: transient)])
@@ -103,11 +134,11 @@ enum TextInserter {
         pressPaste()
         for _ in 0..<60 {
             try? await Task.sleep(for: .milliseconds(10))
-            if promise.wasTaken { return .inserted }
+            if promise.wasTaken { return true }
         }
         // A promise is gone when Glyph quits. Leave the text itself.
-        if board.changeCount == ours { board.keep(text) }
-        return .copied
+        if board.changeCount == ours { board.keep(text.trimmingCharacters(in: .whitespaces)) }
+        return false
     }
 
     /// Wakes up accessibility in the frontmost app while the user is still talking, so the
@@ -144,18 +175,30 @@ enum TextInserter {
             focus: focus.element.map(describe), bundleID: app?.bundleIdentifier, hasFocusedWindow: focus.hasWindow)
         // In a terminal the cursor of the text view is not where the text goes.
         let isKnown = delivery == .insert && !FocusPolicy.alwaysTextApps.contains(app?.bundleIdentifier ?? "")
-        return (delivery, isKnown ? focus.element.flatMap(characterBeforeCursor) : nil)
+        return (delivery, (isKnown ? focus.element.flatMap(characterBeforeCursor) : nil) ?? endOfLast(in: app?.processIdentifier))
     }
 
-    private static func characterBeforeCursor(in element: AXUIElement) -> Character? {
+    /// Nothing at the start of a paragraph.
+    static func characterBeforeCursor(in element: AXUIElement) -> Character? {
         var range = CFRange(), found: CFTypeRef?
+        func ask(_ question: String, _ about: CFTypeRef) -> CFTypeRef? {
+            AXUIElementCopyParameterizedAttributeValue(element, question as CFString, about, &found) == .success ? found : nil
+        }
+        // A web page. Counting characters there leads into the paragraph above, or into the gray hint
+        // of an empty editor.
+        if let selection = attribute(element, "AXSelectedTextMarkerRange") {
+            guard CFGetTypeID(selection) == AXTextMarkerRangeGetTypeID() else { return nil }
+            let cursor = AXTextMarkerRangeCopyStartMarker(selection as! AXTextMarkerRange)
+            guard let paragraph = ask("AXParagraphTextMarkerRangeForTextMarker", cursor),
+                  CFGetTypeID(paragraph) == AXTextMarkerRangeGetTypeID() else { return nil }
+            let before = AXTextMarkerRangeCreate(nil, AXTextMarkerRangeCopyStartMarker(paragraph as! AXTextMarkerRange), cursor)
+            return (ask("AXStringForTextMarkerRange", before) as? String)?.last
+        }
         guard let selection = attribute(element, kAXSelectedTextRangeAttribute), CFGetTypeID(selection) == AXValueGetTypeID(),
               AXValueGetValue(selection as! AXValue, .cfRange, &range), range.location > 0 else { return nil }
         range = CFRange(location: range.location - 1, length: 1)
-        guard let one = AXValueCreate(.cfRange, &range),
-              AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString, one, &found) == .success
-        else { return nil }
-        return (found as? String)?.last
+        guard let one = AXValueCreate(.cfRange, &range) else { return nil }
+        return (ask(kAXStringForRangeParameterizedAttribute, one) as? String)?.last
     }
 
     private static func focusedElement(pid: pid_t?) -> (element: AXUIElement?, hasWindow: Bool, isBusy: Bool) {
@@ -210,7 +253,9 @@ enum TextInserter {
         let source = CGEventSource(stateID: .combinedSessionState), key = pasteKey()
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
-            event?.flags = .maskCommand
+            // Ends with what is really held down. Otherwise ⌘ stays down for every app until the next
+            // key, and a click on a link is a ⌘ click.
+            event?.flags = down ? .maskCommand : CGEventSource.flagsState(.hidSystemState)
             event?.setIntegerValueField(.eventSourceUserData, value: KeyTrigger.own)
             event?.post(tap: .cgSessionEventTap)
         }

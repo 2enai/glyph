@@ -6,6 +6,7 @@ extension SelfTest {
     /// Fresh copies of real apps with throwaway profiles, so nothing of the user's is touched.
     static func apps() async {
         note("accessibility \(AXIsProcessTrusted())")
+        app.dictation.simulatedAudio = try? DevTools.readAudio(folder + "/english.wav")
         await app.dictation.service.warmUpPolisher()
         try? await app.dictation.service.warmUp(engine: .qwenSmall, appleLocale: "zh-CN")
         func put(_ name: String, _ text: String, mode: Int = 0o644) -> String {
@@ -15,22 +16,26 @@ extension SelfTest {
         }
         func read(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
         let page = put("page.html", """
-            <meta charset=utf-8><title>空</title><textarea id=t autofocus rows=5 cols=50></textarea>
-            <script>t.focus(); t.oninput = () => document.title = t.value</script>
+            <meta charset=utf-8><title>空</title><textarea id=t autofocus rows=5 cols=50>Hi</textarea>
+            <script>t.focus(); t.setSelectionRange(2, 2); t.oninput = () => document.title = t.value.replaceAll(' ', '·')</script>
             """)
         let typed = folder + "/terminal.txt"
         _ = put("terminal.txt", "")
-        let command = put("terminal.command", "#!/bin/sh\nstty -icanon -echo\nexec cat > '\(typed)'\n", mode: 0o755)
-        let note1 = put("textedit.txt", ""), code = put("code.txt", "")
+        let command = put("terminal.command", "#!/bin/sh\nstty -icanon -echo\ntouch '\(typed).ready'\nexec cat > '\(typed)'\n", mode: 0o755)
+        let note1 = put("textedit.txt", ""), code = put("code.txt", "Hi")
         try? FileManager.default.createDirectory(atPath: folder + "/code/User", withIntermediateDirectories: true)
         _ = put("code/User/settings.json", #"{"files.autoSave":"afterDelay","files.autoSaveDelay":100,"workbench.startupEditor":"none","telemetry.telemetryLevel":"off","update.mode":"none"}"#)
 
         let quiet = ["--use-mock-keychain", "--no-first-run", "--no-default-browser-check"]
         await dictate(into: "TextEdit", "/System/Applications/TextEdit.app", opening: note1) { focusedText("AXValue") }
-        await dictate(into: "Terminal", "/System/Applications/Utilities/Terminal.app", opening: command) { read(typed) }
-        await dictate(into: "Chrome", "/Applications/Google Chrome.app",
-                      arguments: quiet + ["--user-data-dir=\(folder)/chrome", "--app=file://\(page)"], settle: 3) { windowTitle() }
-        await dictate(into: "VS Code (Electron)", "/Applications/Visual Studio Code.app",
+        await dictate(into: "Terminal", "/System/Applications/Utilities/Terminal.app", opening: command, andNewLine: true,
+                      isReady: { FileManager.default.fileExists(atPath: typed + ".ready") }) { read(typed) }
+        // The cursor is behind the word here, and in front of it in VS Code. Browsers do not say so.
+        await dictate(into: "Chrome", testBrowser ?? "/Applications/Google Chrome.app", expecting: { "Hi" + $0 },
+                      arguments: quiet + ["--user-data-dir=\(folder)/chrome", "--app=file://\(page)"], settle: 3) {
+            windowTitle().replacingOccurrences(of: "·", with: " ").replacingOccurrences(of: "Hi ", with: "Hi")
+        }
+        await dictate(into: "VS Code (Electron)", "/Applications/Visual Studio Code.app", expecting: { $0 + "Hi" },
                       arguments: quiet + ["--user-data-dir=\(folder)/code", "--extensions-dir=\(folder)/extensions",
                                           "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", code],
                       settle: 6) { read(code) }
@@ -52,8 +57,9 @@ extension SelfTest {
     }
 
     static func dictate(
-        into name: String, _ path: String, opening file: String? = nil, arguments: [String] = [], settle: Double = 1.5,
-        read: () -> String
+        into name: String, _ path: String, expecting: (String) -> String = { $0 }, opening file: String? = nil,
+        arguments: [String] = [], settle: Double = 1.5, andNewLine: Bool = false,
+        isReady: () -> Bool = { true }, read: () -> String
     ) async {
         guard FileManager.default.fileExists(atPath: path) else { return note("     \(name) is not installed") }
         let how = NSWorkspace.OpenConfiguration()
@@ -67,20 +73,34 @@ extension SelfTest {
         }
         guard target != nil, await wait(12, until: { inFront }) else { return check("\(name): opens", false) }
         defer { target.forceTerminate() }
+        guard await wait(15, until: isReady) else { return check("\(name): gets ready", false) }
         await pause(settle)
         requireFront()
-        let focus = await TextInserter.currentDelivery().0
-        app.dictation.start()
-        await wait(6) { app.dictation.recorder.count >= app.dictation.simulatedAudio!.count }
+        var all = ""
+        /// Says it once more. `between` is what has to be in front of it.
+        func dictate(_ what: String, behind between: String) async {
+            let focus = await TextInserter.currentDelivery().0
+            app.dictation.start()
+            await wait(6) { app.dictation.recorder.count >= app.dictation.simulatedAudio!.count }
+            requireFront()
+            app.dictation.finish()
+            await wait(8) { requireFront(); return !phase.isBusy }
+            let ended = phase
+            all += between + (app.prefs.history.first?.text ?? "-")
+            let arrived = await wait(3) { read() == expecting(all) }
+            check("\(name): \(what)", arrived, "\(read()) instead of \(expecting(all))")
+            check("\(name): window is gone at once", ended == .idle, "\(ended), focus \(focus)")
+            app.prefs.history = []
+            await wait(3) { phase == .idle }
+            await pause(0.7)  // the pause after finishing
+        }
+        await dictate("text typed in", behind: "")
+        await dictate("a space before the next one", behind: " ")
+        // Return only goes where the text went.
+        guard andNewLine, read() == expecting(all) else { return }
         requireFront()
-        app.dictation.finish()
-        await wait(8) { requireFront(); return !phase.isBusy }
-        let ended = phase
-        let text = app.prefs.history.first?.text ?? "-"
-        let arrived = await wait(3) { read().contains(text) }
-        check("\(name): text typed in", arrived, "\(read()) instead of \(text)")
-        check("\(name): window is gone at once", ended == .idle, "\(ended), focus \(focus)")
-        app.prefs.history = []
-        await wait(3) { phase == .idle }
+        press(36)
+        await pause(0.3)
+        await dictate("none in a new line", behind: "\n")
     }
 }

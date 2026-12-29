@@ -53,6 +53,7 @@ enum SelfTest {
             case "recorder": await recorder()
             case "overlap": await overlap()
             case "update": await update()
+            case "cursor": await cursor()
             default: note("unknown section")
             }
             note(failures == 0 ? "DONE all passed" : "DONE \(failures) failed")
@@ -64,6 +65,7 @@ enum SelfTest {
 
     /// Everything goes back to how it was, also when a test is interrupted.
     static func leave(_ code: Int32) -> Never {
+        releaseKeys()
         if let clipboard {
             NSPasteboard.general.clearContents()
             if !clipboard.isEmpty { NSPasteboard.general.writeObjects(clipboard) }
@@ -71,6 +73,21 @@ enum SelfTest {
         UserDefaults.standard.removePersistentDomain(forName: domain)
         UserDefaults.standard.synchronize()
         _exit(code)  // see applicationWillTerminate
+    }
+
+    static let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
+    /// Which of ⌘ ⌃ ⌥ ⇧ fn the system takes for held down.
+    static var heldKeys: CGEventFlags {
+        CGEventSource.flagsState(.hidSystemState).union(CGEventSource.flagsState(.combinedSessionState)).intersection(modifiers)
+    }
+
+    /// A ⌘ that a test left behind would turn every click of the user into a ⌘ click.
+    static func releaseKeys() {
+        guard !heldKeys.isEmpty, let event = CGEvent(
+            keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: 55, keyDown: false) else { return }
+        event.type = .flagsChanged
+        event.flags = CGEventSource.flagsState(.hidSystemState).subtracting(modifiers)
+        event.post(tap: .cghidEventTap)
     }
 
     // MARK: Reporting
