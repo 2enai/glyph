@@ -92,18 +92,17 @@ public final class ModelStore: Sendable {
                         throw error
                     }
                     let isDropped = if case Failure.stalled = error { true } else { error is URLError }
-                    if isDropped, (size(partial) ?? 0) > had {
-                        // Half an hour of downloading survives a bad connection.
-                        failures = 0
-                    } else if sources.count > 1 {
-                        // Same bytes on both hosts, so the other one can continue this file.
+                    // Same bytes on both hosts, so the other one can continue this file.
+                    guard isDropped else {
+                        guard sources.count > 1 else { throw error }
                         sources.removeFirst()
                         continue
-                    } else {
-                        guard isDropped else { throw error }
-                        failures += 1
-                        guard failures < 5 else { throw Failure.stalled }
                     }
+                    // Half an hour of downloading survives a bad connection.
+                    failures = (size(partial) ?? 0) > had ? 0 : failures + 1
+                    guard failures < 5 * sources.count else { throw Failure.stalled }
+                    // In turn, because it may be the network at this end that is gone.
+                    if failures > 0 { sources.append(sources.removeFirst()) }
                     try await Task.sleep(for: .seconds(3))
                 }
             }
@@ -135,20 +134,26 @@ public final class ModelStore: Sendable {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Pulls a few seconds from both hosts and puts the faster one first.
+    /// Asks both hosts for the same two megabytes. Whoever has them here first is the faster one.
     static func rankSources(_ spec: ModelSpec) async -> [DownloadSource] {
-        guard let big = spec.files.max(by: { $0.size < $1.size }) else { return [.huggingFace] }
-        @Sendable func speed(_ source: DownloadSource) async -> Double {
-            var request = URLRequest(url: source.url(spec, big.path), timeoutInterval: 6)
-            request.setValue("bytes=0-2097151", forHTTPHeaderField: "Range")
-            let start = Date()
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 206 else { return 0 }
-            return Double(data.count) / Date().timeIntervalSince(start)
+        let all = [DownloadSource.huggingFace, .modelScope]
+        guard let big = spec.files.max(by: { $0.size < $1.size }) else { return all }
+        let first = await withTaskGroup(of: DownloadSource?.self) { group in
+            for source in all {
+                group.addTask {
+                    var request = URLRequest(url: source.url(spec, big.path), timeoutInterval: 6)
+                    request.setValue("bytes=0-2097151", forHTTPHeaderField: "Range")
+                    let answer = try? await URLSession.shared.data(for: request).1 as? HTTPURLResponse
+                    return answer?.statusCode == 206 ? source : nil
+                }
+            }
+            for await source in group where source != nil {
+                group.cancelAll()
+                return source
+            }
+            return nil
         }
-        async let hf = speed(.huggingFace), ms = speed(.modelScope)
-        let (a, b) = await (hf, ms)
-        return a >= b ? [.huggingFace, .modelScope] : [.modelScope, .huggingFace]
+        return first == .modelScope ? all.reversed() : all
     }
 }
 

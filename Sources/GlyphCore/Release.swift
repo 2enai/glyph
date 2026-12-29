@@ -36,16 +36,23 @@ public struct Release: Equatable, Sendable {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         var tries = 0
         while true {
+            let had = Self.size(file)
             do {
                 return try await Fetcher.fetch(zip, to: file, expected: size) { [size] in progress(Double($0) / Double(size)) }
             } catch {
                 try Task.checkCancellation()
                 let isDropped = if case ModelStore.Failure.stalled = error { true } else { error is URLError }
-                tries += 1
-                guard isDropped, tries < 5 else { throw error }
+                guard isDropped else { throw error }
+                // A line that drops all the time still gets there.
+                tries = Self.size(file) > had ? 0 : tries + 1
+                guard tries < 5 else { throw ModelStore.Failure.stalled }
                 try await Task.sleep(for: .seconds(2))
             }
         }
+    }
+
+    private static func size(_ file: URL) -> Int64 {
+        (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
     }
 
     public func isNewer(than other: String) -> Bool { Self.isNewer(version, than: other) }

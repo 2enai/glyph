@@ -193,7 +193,7 @@
 "下载的文件不是 Glyph 签名的，没有安装" = "That download is not signed by the makers of Glyph, so it was not installed";
 "下载的文件不是新版本，没有安装" = "That download is not the new version, so it was not installed";
 "新版本需要 macOS %@" = "The new version needs macOS %@";
-"先把 Glyph 移到“应用程序”文件夹，再更新" = "Move Glyph into Applications first, then update";
+"先退出 Glyph，把它移到“应用程序”文件夹，从那里打开再更新" = "Quit Glyph, move it into Applications, open it there, then update";
 "已更新到 %@" = "Updated to %@";
 "正在更新，%@" = "Updating, %@";
 "更新到 %@" = "Update to %@";

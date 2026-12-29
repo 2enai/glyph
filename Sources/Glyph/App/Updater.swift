@@ -17,7 +17,7 @@ final class Updater {
             case .signature: L("下载的文件不是 Glyph 签名的，没有安装")
             case .version: L("下载的文件不是新版本，没有安装")
             case .needsSystem(let version): L("新版本需要 macOS \(version)")
-            case .notInApplications: L("先把 Glyph 移到“应用程序”文件夹，再更新")
+            case .notInApplications: L("先退出 Glyph，把它移到“应用程序”文件夹，从那里打开再更新")
             }
         }
     }
