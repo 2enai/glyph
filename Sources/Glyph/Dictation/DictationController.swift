@@ -70,6 +70,8 @@ final class DictationController {
         var weight: Int { max(TextNormalizer.wordCount(text), samples.count / 4_000) }
     }
     @ObservationIgnored private var isDelivering = false
+    /// The silent microphone the user has been told about.
+    @ObservationIgnored private var mentioned: String?
     /// The shortcut was pressed while the last text was still on its way.
     @ObservationIgnored private(set) var isNextWaiting = false
     /// Whether Esc would do anything. Otherwise it belongs to the app in front.
@@ -186,7 +188,7 @@ final class DictationController {
     /// begin with zeros. One that is muted brings nothing else.
     private func hears(_ current: Int) async -> Bool {
         let asked = Date()
-        while recorder.count == 0 || Date().timeIntervalSince(asked) < 2 && !recorder.samples(from: 0).contains(where: { $0 != 0 }) {
+        while !recorder.isListening(after: Date().timeIntervalSince(asked)) {
             try? await Task.sleep(for: .milliseconds(20))
             guard current == session, phase == .recording else { return false }
         }
@@ -537,7 +539,16 @@ final class DictationController {
             settle(after: 2)
         } else {
             set(.idle)
+            mentionStandIn()
         }
+    }
+
+    /// Once is enough, until the microphone has worked again.
+    private func mentionStandIn() {
+        guard let names = recorder.standIn else { mentioned = nil; return }
+        guard names.silent != mentioned, !isNextWaiting else { return }
+        mentioned = names.silent
+        tell(L("\(names.silent) 没有声音，这次用了 \(names.own)"))
     }
 
     private func fail(_ message: String) {

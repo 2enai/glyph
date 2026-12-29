@@ -1,3 +1,4 @@
+import AVFoundation
 import GlyphCore
 import SwiftUI
 
@@ -38,8 +39,12 @@ struct GeneralPage: View {
                     .onChange(of: prefs.checksForUpdates) { app.updater.checkDaily(prefs.checksForUpdates) }
             }
         }
-        .onAppear { login = app.launchesAtLogin; microphones = AudioDevices.inputs() }
+        .onAppear { login = app.launchesAtLogin; listMicrophones() }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in listMicrophones() }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in listMicrophones() }
     }
+
+    private func listMicrophones() { microphones = AudioDevices.inputs(keeping: prefs.microphoneUID) }
 
     private var updateDetail: LocalizedStringKey? {
         switch app.updater.state {

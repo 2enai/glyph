@@ -239,6 +239,7 @@ enum DevTools {
             ("copied", .copied, "我们定在下周一上线，然后你通知一下 QA。"),
             ("long", .recording, "这个页面我看了一下，首屏加载还是有点慢，你先把 hero 那张图压缩一下，然后列表改成 lazy load。另外 Safari 上那个 sticky header 会抖，你也顺便查一下是什么原因，修好以后截图发到群里，我们下午一起过一遍。"),
             ("failed", .failed(L("没听到说话")), ""),
+            ("standin", .notice(L("\("USB Microphone") 没有声音，这次用了 \("MacBook Pro Microphone")")), ""),
         ]
         for dark in [false, true] { for (name, phase, text) in states {
             app.dictation.stage(phase, text: text)

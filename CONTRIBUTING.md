@@ -61,7 +61,7 @@ scripts/selftest.sh typing settings   # some sections
 | `menu` | every line of the menu bar menu that does not open a window |
 | `keys` | Fn, right Command and right Option, with one press, two, and held, and two shortcuts at once. No other app sees the presses. What you type or click meanwhile makes it try again |
 | `update` | replacing a copy of Glyph with a newer one, and refusing what is changed, older or from somebody else. Needs a signing certificate |
-| `hardware` | every microphone, permissions, loading models. `GLYPH_MIC=<name>` tests only that one |
+| `hardware` | every microphone, a silent one, permissions, loading models. `GLYPH_MIC=<name>` tests only that one |
 | `speed` | nothing, it only measures, and runs only when you name it |
 | `typing` | the shortcut in all variants, and nine kinds of focus |
 | `apps` | TextEdit, Terminal, Chrome and VS Code, each with an empty profile |

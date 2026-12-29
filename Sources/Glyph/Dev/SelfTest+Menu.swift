@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import GlyphCore
 
 /// The menu bar menu, one click after the other. Whatever opens a window is in the section `settings`.
@@ -70,7 +71,15 @@ extension SelfTest {
         }
         prefs.microphoneUID = "unplugged"
         check("one that is gone falls back to the system", menu("microphone").items.first?.state == .on && prefs.microphoneUID == "unplugged")
+        let virtual = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified)
+            .devices.first { device in !microphones.contains { $0.id == device.uniqueID } }
+        if let virtual {
+            prefs.microphoneUID = virtual.uniqueID
+            check("one that hears nothing is listed only when it was chosen", menu("microphone").items.count == microphones.count + 2
+                && menu("microphone").items.contains { $0.state == .on && $0.title == MenuText.fit(virtual.localizedName, MenuText.wide) }, "\(titles(menu("microphone")))")
+        }
         prefs.microphoneUID = nil
+        note("     microphones: \(titles(menu("microphone")))")
 
         let words = prefs.vocabulary
         prefs.addWords("  Kubernetes \n\nQwen\nKubernetes")

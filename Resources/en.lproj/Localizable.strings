@@ -31,6 +31,7 @@
 "没有麦克风权限，打开 Glyph 设置授权" = "No access to the microphone. Allow it in Glyph’s settings";
 "没有找到可用的麦克风" = "No microphone found";
 "麦克风打不开：%@" = "Can’t open the microphone: %@";
+"%@ 没有声音，这次用了 %@" = "No sound from %@. Used %@ instead";
 
 /* Shortcut keys */
 "右 Command ⌘" = "Right Command ⌘";

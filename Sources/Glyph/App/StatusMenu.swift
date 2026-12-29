@@ -40,7 +40,7 @@ extension AppDelegate {
             menu.addItem(MenuLine("openWords", L("全部常用词…")) { [self] in turn(to: .words) })
         })
         menu.addItem(submenu("microphone", L("麦克风"), "mic") { menu in
-            let devices = AudioDevices.inputs()
+            let devices = AudioDevices.inputs(keeping: prefs.microphoneUID)
             // One that is unplugged comes back by itself. Until then Glyph uses the one of the system.
             let chosen = devices.first { $0.id == prefs.microphoneUID }?.id
             for (id, name) in [(nil, L("跟随系统"))] + devices.map({ ($0.id, $0.name) }) {

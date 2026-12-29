@@ -17,17 +17,19 @@ extension SelfTest {
             do {
                 let asked = Date()
                 try await recorder.start(session: i, deviceUID: uid)
-                await wait(3) { recorder.count > 0 }
+                await wait(3) { recorder.brought > 0 }
                 let first = Date().timeIntervalSince(asked)
                 await wait(2) { recorder.samples(from: 0).contains { $0 != 0 } }
                 note(String(format: "     brings something after %.2fs, sound after %.2fs", first, Date().timeIntervalSince(asked)))
                 await pause(1)
-                let heard = recorder.samples(from: 0)
+                let heard = recorder.samples(from: 0), brought = recorder.brought
                 let stopping = Date()
                 await recorder.stop(session: i)
                 let took = Date().timeIntervalSince(stopping) * 1000
                 let peak = heard.map(abs).max() ?? 0
-                check("\(name): records", heard.count > 10_000, "\(heard.count) samples")
+                check("\(name): records", brought > 10_000, "\(brought) samples")
+                if heard.isEmpty { note("     brings nothing but zeros, is it switched on?") }
+                if let names = recorder.standIn { note("     \(names.own) stood in for \(names.silent)") }
                 note(String(format: "     %.2fs, peak %.4f, off after %.0f ms", Double(heard.count) / 16_000, peak, took))
             } catch { check("\(name): records", false, error.localizedDescription) }
         }
@@ -64,6 +66,7 @@ extension SelfTest {
             await pause(0.2)
             await recorder.stop(session: 50)
         } catch { check("goes on with the next microphone", false, error.localizedDescription) }
+        await silentMicrophone()
         // Letting go of a microphone too early used to crash now and then.
         for i in 100..<130 {
             try? await recorder.start(session: i, deviceUID: devices.first { $0.0.contains("MacBook") }?.1 ?? chosen)
@@ -88,5 +91,61 @@ extension SelfTest {
         _ = await (first, second)
         note(String(format: "     two loads at once: peak %.2f GB above %.2f GB, settled at %.2f GB",
                     Double(Memory.peakMemory - before) / 1e9, Double(before) / 1e9, Double(Memory.activeMemory) / 1e9))
+    }
+
+    /// The chosen microphone looks connected and brings nothing. What the Mac's own hears comes from the
+    /// file, everything else is real.
+    private static func silentMicrophone() async {
+        guard let own = AudioDevices.own,
+              let other = AudioDevices.inputs().first(where: { AudioDevices.input(preferring: $0.id) != own && !$0.name.contains("iPhone") })
+        else { return note("     only one microphone here, so a silent one is not tested") }
+        let dictation = app.dictation, audio = dictation.simulatedAudio!, phaseChange = app.onPhaseChange
+        let room = [Float](repeating: 0.0001, count: 8_000), silence = [Float](repeating: 0.0001, count: 16_000 * 20)
+        app.onPhaseChange = nil  // no floating window
+        var delivered: [String] = []
+        dictation.deliverOverride = { delivered.append($0); return .inserted }
+        dictation.start()
+        await wait(8) { dictation.recorder.count >= audio.count }
+        dictation.finish()
+        await wait(30) { !phase.isBusy }
+        let expected = delivered.first ?? "-"
+        dictation.simulatedAudio = nil
+        app.prefs.microphoneUID = other.id
+
+        let told = DictationController.Phase.notice(L("\(other.name) 没有声音，这次用了 \(AudioDevices.name(of: own))"))
+        /// Talks at once and finishes when everything was said. Returns when the live text began.
+        func dictate(_ voice: [Float], isMuted: Bool = true, deafStarts: Int = 0) async -> TimeInterval {
+            delivered = []
+            dictation.recorder.pretend(isMuted: isMuted, deafStarts: deafStarts, ownVoice: voice)
+            let asked = Date()
+            var began = 0.0
+            dictation.start()
+            await wait(Double(voice.count) / 16_000 + 1) {
+                if began == 0, !dictation.liveText.isEmpty { began = Date().timeIntervalSince(asked) }
+                return false
+            }
+            dictation.finish()
+            await wait(30) { !phase.isBusy }
+            return began
+        }
+        var began = await dictate(room + audio)
+        check("a silent microphone: the Mac's own takes over", delivered == [expected], "\(delivered) \(phase)")
+        check("and Glyph says so", phase == told, "\(phase)")
+        note(String(format: "     text after %.2fs", began))
+        await wait(4) { phase == .idle }
+        began = await dictate(room + audio)
+        check("the second time it goes on at once", delivered == [expected] && began < 3, "\(delivered) \(began)")
+        check("and is not mentioned again", phase == .idle, "\(phase)")
+        note(String(format: "     text after %.2fs", began))
+        _ = await dictate(room + audio, isMuted: false, deafStarts: 20)
+        check("one that brings nothing at all is replaced as well", delivered == [expected], "\(delivered) \(phase)")
+        _ = await dictate(Array(silence.prefix(48_000)))
+        check("nobody talks, nothing is typed", delivered.isEmpty && phase == .failed(L("没听到说话")), "\(delivered) \(phase)")
+
+        dictation.recorder.pretend(isMuted: false, ownVoice: nil)
+        app.prefs.microphoneUID = nil
+        dictation.simulatedAudio = audio
+        dictation.deliverOverride = nil
+        app.onPhaseChange = phaseChange
     }
 }
