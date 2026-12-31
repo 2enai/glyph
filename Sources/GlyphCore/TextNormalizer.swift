@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Deterministic clean-up that runs on every result, with or without the language model.
 public enum TextNormalizer {
@@ -96,14 +97,50 @@ public enum TextNormalizer {
             guard let n = number(g[1], g[2]) else { return g[0] }
             return n + g[3]
         }
-        return s
+        return decimals(s)
     }
+
+    /// 二点五 is 2.5 and 一点五点二 is 1.5.2, wherever nothing else can be meant. 点 also tells the time and
+    /// counts reasons, and the digit may belong to what follows: 三点五十, 八点三个人, 这三点一定要做. Those
+    /// are left to the model.
+    public static func decimals(_ text: String) -> String {
+        let one = "[零〇一二三四五六七八九]"
+        // The first half leaves percentages alone.
+        return replace(text, "百分之[\(han)点]++(?:[到至、][\(han)点]++)?|(?<![\(han)几数第万亿点])([\(han)]++)((?:点\(one)++)++)(?![\(han)点几半])(?=(.{0,8}))") { g in
+            let groups = g[2].split(separator: "点").map(String.init)
+            guard let last = groups.last, let whole = number(g[1], ""), let value = Int(whole) else { return g[0] }
+            let written = ([whole] + groups.map(plain)).joined(separator: ".")
+            // Two o'clock is 两点, and the day has 24 hours.
+            if g[1] == "二" || value > 24 { return written }
+            let next = g[3].first.map { isHan($0) ? String($0) : "" } ?? ""
+            // 一起, 一定 and 八卦 are words, 五 before 的 is not.
+            guard next.isEmpty || isWord(last.suffix(1) + g[3]) else { return g[0] }
+            if value == 0 { return last == "一" && "到过".contains(next) && !next.isEmpty ? g[0] : written }
+            // 三点零五 is a time as well.
+            if groups.count == 1, last.count == 2, "零〇".contains(last.first!) { return g[0] }
+            // Three, one of which: 三点一辆车.
+            if last == "一" { return next.isEmpty || "的版和比以左倍万亿".contains(next) ? written : g[0] }
+            let counts = "个位名人号楼分刻".contains(next) && !next.isEmpty
+            return counts && !["个小时", "个钟头", "个月", "个星期", "个百分点", "个亿"].contains(where: g[3].hasPrefix) ? g[0] : written
+        }
+    }
+
+    /// Whether the first character is a word of its own.
+    private static func isWord(_ text: String) -> Bool {
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.setLanguage(.simplifiedChinese)
+        tokenizer.string = text
+        return text.distance(from: text.startIndex, to: tokenizer.tokenRange(at: text.startIndex).upperBound) == 1
+    }
+
+    private static let digits: [Character: Int] = [
+        "零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+    ]
+    /// 一四 -> "14"
+    private static func plain(_ spoken: String) -> String { spoken.compactMap { digits[$0].map(String.init) }.joined() }
 
     /// 两百五十 + 五 -> "250.5"
     static func number(_ whole: String, _ fraction: String) -> String? {
-        let digits: [Character: Int] = [
-            "零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
-        ]
         let scales: [Character: Int] = ["十": 10, "百": 100, "千": 1000]
         var value = 0
         if whole.contains(where: { scales[$0] != nil }) {
@@ -126,11 +163,11 @@ public enum TextNormalizer {
             if let c = current { value += lastScale == 10 || sawZero || lastScale == 10_000 ? c : c * lastScale / 10 }
         } else {
             // 七八秒 is seven or eight.
-            guard whole.count != 2, let v = Int(whole.compactMap { digits[$0].map(String.init) }.joined()) else { return nil }
+            guard whole.count != 2, let v = Int(plain(whole)) else { return nil }
             value = v
         }
         guard !fraction.isEmpty else { return String(value) }
-        return "\(value)." + fraction.compactMap { digits[$0].map(String.init) }.joined()
+        return "\(value)." + plain(fraction)
     }
 
     private static func replace(_ s: String, _ pattern: String, _ transform: ([String]) -> String) -> String {

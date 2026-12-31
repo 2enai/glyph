@@ -429,6 +429,21 @@ import Testing
         #expect(TextNormalizer.normalize("涨了百分之二十三点五") == "涨了 23.5%")
         #expect(TextNormalizer.normalize("等十五分钟") == "等 15 分钟")
     }
+    @Test(arguments: [
+        ("把版本号改成二点五", "把版本号改成 2.5"), ("线宽二点五的时候最好看。", "线宽 2.5 的时候最好看。"), ("把音量从零点三调到零点五。", "把音量从 0.3 调到 0.5。"),
+        ("版本从一点五点二升到一点六。", "版本从 1.5.2 升到 1.6。"), ("等三点零版本出来再说。", "等 3.0 版本出来再说。"), ("圆周率是三点一四一五九。", "圆周率是 3.14159。"),
+        ("做完需要两点五个小时。", "做完需要 2.5 个小时。"), ("预算大概二点五万左右。", "预算大概 2.5 万左右。"), ("体温三十六点五度", "体温 36.5 度"), ("从一点五到两点五之间都可以。", "从 1.5 到 2.5 之间都可以。"),
+        ("一百二十点五", "120.5"), ("二点零五", "2.05"), ("从零点一加到零点二", "从 0.1 加到 0.2"), ("GPT 五点一和五点二", "GPT 5.1 和 5.2"), ("误差是负二点五", "误差是负 2.5"),
+    ]) func decimalsAreWrittenInDigits(input: String, expected: String) {
+        #expect(TextNormalizer.normalize(input) == expected)
+        #expect(TextNormalizer.normalize(TextNormalizer.decimals(input)) == expected && !PolishGate.needsPolish(TextNormalizer.decimals(input)))
+    }
+    /// The time, the count of something, and words that begin with a number.
+    @Test(arguments: [
+        "我们下午三点五十开会。", "三点五分到就行。", "明天三点零五的火车。", "我三点一刻到。", "两点三点五点都有空。", "明天八点三个人一起开会。", "八点五六个人就到了。",
+        "下午三点一群人来看房。", "八点一辆车来接我们。", "十点三号会议室。", "我们十点三里屯见。", "今晚零点一到就开抢。", "早一点一起走吧。", "一点一点来，不着急。",
+        "这三点一定要注意。", "他这个人有一点八卦。", "每天两点一线，挺累的。", "有三点一是成本太高。", "多一点三明治。", "三四点五十都行。", "一万二点五。",
+    ]) func otherPointsStay(text: String) { #expect(TextNormalizer.normalize(text) == text && TextNormalizer.decimals(text) == text) }
     @Test func aModelNumberIsNotASize() {
         #expect(TextNormalizer.normalize("the MacBook Pro 14 M4 and the top 10 K-pop songs") == "the MacBook Pro 14 M4 and the top 10 K-pop songs")
         #expect(TextNormalizer.normalize("0.6 B 的模型，8 G 内存") == "0.6B 的模型，8G 内存")

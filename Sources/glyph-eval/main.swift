@@ -73,7 +73,7 @@ case "polish":
         var answers: [String] = []
         var final = ""
         let dt = clock.measure {
-            final = TextNormalizer.normalize(TextNormalizer.stripFillers(PolishGate.tidy(line) { step, body in
+            final = TextNormalizer.normalize(TextNormalizer.stripFillers(PolishGate.tidy(TextNormalizer.decimals(line)) { step, body in
                 let answer = try? polisher.polish(body, as: step == .correct ? TextPolisher.correct : TextPolisher.tidy)
                 answers.append("\(step) \(PolishGuard.accepts(raw: body, polished: answer ?? "") ? "accept" : "REJECT") \(answer ?? "-")")
                 return answer

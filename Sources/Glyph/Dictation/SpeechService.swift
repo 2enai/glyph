@@ -123,7 +123,7 @@ actor SpeechService {
 
     /// Without the hesitation. Um is a word of its own in German and in Portuguese.
     func tidy(_ text: String) async -> String {
-        ["German", "Portuguese"].contains(language) ? text : TextNormalizer.stripFillers(await polish(text))
+        ["German", "Portuguese"].contains(language) ? text : TextNormalizer.stripFillers(await polish(TextNormalizer.decimals(text)))
     }
 
     /// Tidies each sentence that needs it. A sentence the model changed too much stays as spoken.
